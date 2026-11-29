@@ -733,7 +733,27 @@
     "credits": "Money in",
     "debits": "Money out",
     "closing": "Closing balance",
-    "statementNote": "Every rupee in and out of your wallet, from our double-entry ledger. Unused money goes back to your bank on request."
+    "statementNote": "Every rupee in and out of your wallet, from our double-entry ledger. Unused money goes back to your bank on request.",
+    "refund": {
+      "button": "Refund my balance",
+      "title": "Refund my balance",
+      "all": "All, {amount}",
+      "where": "It goes back only to the UPI account or card you paid with, usually within 5–7 working days. It can’t be sent anywhere else.",
+      "partly": "{amount} of your {balance} can go back to the UPI account or card you paid with. The rest came from refunds or older payments and stays for your boxes.",
+      "confirmTitle": "Send {amount} back to your bank?",
+      "confirmBody": "Your wallet goes from {from} to {to} now. The money usually reaches your bank in 5–7 working days.",
+      "confirmSend": "Send {amount} back",
+      "sent": "{amount} is on its way back to your bank",
+      "onItsWay": "{amount} is on its way back to your bank. It usually arrives within 5–7 working days.",
+      "errors": {
+        "generic": "Couldn’t send the refund. No money left your wallet. Try again.",
+        "offline": "No internet connection. No money left your wallet. Try again when you’re online.",
+        "in_progress": "An earlier refund is still on its way. You can ask again once it arrives.",
+        "too_many": "You’ve asked for 3 refunds today. Try again tomorrow.",
+        "too_small": "Refund at least ₹1.",
+        "exceeds": "At most {amount} can go back to your bank."
+      }
+    }
   },
   "society": {
     "title": "Your society",

@@ -78,7 +78,11 @@ export function useRefunds() {
   });
 }
 
-/** Send unused wallet money back to its source; `null` = everything refundable (POST /v1/wallet/refund-to-source). */
+/**
+ * Send unused wallet money back to its source; `null` = everything refundable (POST
+ * /v1/wallet/refund-to-source). The key is kept after a lost answer, so trying again cannot refund
+ * twice, and dropped after any answer, so a new amount is a new request.
+ */
 export function useRefundToSource() {
   const client = useQueryClient();
   const key = useRef(/** @type {string | null} */ (null));
@@ -93,8 +97,8 @@ export function useRefundToSource() {
         })
       );
     },
-    onSuccess: () => {
-      key.current = null;
+    onSettled: (_d, e) => {
+      if (!e || (e instanceof ApiError && e.status < 500)) key.current = null;
       client.invalidateQueries({ queryKey: ["wallet"] });
       client.invalidateQueries({ queryKey: ["wallet-refunds"] });
     },
