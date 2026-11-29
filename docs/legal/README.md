@@ -1,4 +1,4 @@
-# docs/legal — customer-facing policy pages (DRAFTS)
+# docs/legal — customer-facing policy pages
 
 Four pages for the public site (`gharbasket.co.in`, the console app), which Razorpay checks before live activation:
 
@@ -9,11 +9,13 @@ Four pages for the public site (`gharbasket.co.in`, the console app), which Razo
 | [refunds.md](refunds.md) | Refund, Cancellation and Delivery Policy (also the shipping/delivery policy Razorpay asks for) |
 | [contact.md](contact.md) | Contact Us |
 
-## Status: drafts, not legal advice
+## Status: approved by the guide, not legal advice
+
+- **Approved by Prof. Kranti Bade on 28 November 2026** (by email to the owner), as published on `gharbasket.co.in` that day (#620): `/terms`, `/refund-policy`, `/contact` and `/privacy`, effective 1 December 2026. That approval meets the go-live checklist's step 5 (`docs/runbooks/live-cutover.md`), and handbook 13's and ADR-0004's "confirm the legal wording before real money".
 
 - Written on 2026-11-14 from the repo's specs, handbook and ADRs only. Every rule about how the service works is taken from a spec. Each page ends with an HTML comment (`<!-- Sources: … -->`) naming the file and section behind each rule, so a reviewer can check it.
-- **Before anyone relies on them**, they need review by Prof. Kranti Bade and, ideally, a lawyer (and a CA for the tax lines). Handbook 13 ("Decisions & open questions") and ADR-0004 already require the legal wording to be confirmed before real money.
-- The liability clause (terms §14) is deliberately left as a placeholder for the lawyer.
+- They are still not legal advice. A lawyer's review, and a CA's for the tax lines (terms §5) and the record-keeping period (privacy §6), are recommended before the pilot societies join.
+- The liability clause (terms §14) is the interim one of 22 Nov 2026 (below); a lawyer may replace it.
 - When behaviour changes (a cut-off, a fee, a refund rule), update these pages in the same PR as the spec. A new privacy notice version also needs a new consent version in M1 §3.2.
 - The HTML comments (the draft banner and the sources) should not render; strip them if the site's Markdown renderer shows comments.
 
@@ -21,7 +23,7 @@ Four pages for the public site (`gharbasket.co.in`, the console app), which Razo
 
 **Filled with the owner's defaults (22 Nov 2026):** referral points 250, kindness goal 500, pre-live box fee ₹30 (the config values), grievance replies acknowledged in 48 hours and resolved in 15 days, changes announced in the app (and by email if given) 7 days ahead, chats deleted 30 days after the account, daily backups kept 30 days (`backup-staging.yml`), and an interim liability clause (terms §14) that keeps every Consumer Protection Act right; the lawyer or guide may replace it. **Filled with the owner's business details (28 Nov 2026):** United Brothers Global, the registered address in Ajivali, Panvel, support email, phones and hours, Grievance Officer Yash Salunkhe, GSTIN 27DZJPR1089F1ZY, courts at Panvel, effective date 1 December 2026. There is no FSSAI number yet, so the FSSAI line is left out of terms §17 and the contact page; add it back when the licence is issued (handbook 13 §13.9, a pre-pilot gate).
 
-**Defaults proposed on 28 Nov 2026, for the reviewer to confirm or change:**
+**Defaults proposed on 28 Nov 2026, approved with the pages by Prof. Bade the same day (a CA should still confirm the two tax lines):**
 
 | Where | Text now | Why |
 |---|---|---|

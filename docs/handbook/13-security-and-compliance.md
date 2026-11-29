@@ -206,6 +206,6 @@ In the prototype, KYC checks are **simulated** (no real document verification AP
 
 - Decided: closed-loop wallet with no customer KYC ([ADR-0004](../adr/0004-closed-loop-wallet-and-upi-autopay.md)); no Aadhaar storage; Firebase OTP then our own rotating tokens, cookies + CSRF checks for browsers ([ADR-0024](../adr/0024-sign-in-firebase-otp-own-tokens.md)); secrets in Infisical ([ADR-0020](../adr/0020-free-tier-hosting-render-vercel-neon-r2.md)).
 - Proposed: no Row-Level Security before or during the pilot. The checks in code are enforced by tests, and the production API gets a non-owner role ([ADR-0038](../adr/0038-row-level-security-after-the-pilot.md)).
-- Open: confirm with Prof. Kranti Bade (or a CA) the exact legal wording before any real-money pilot; decide whether the pilot database stays on Neon (Singapore) or moves to a paid Postgres in Mumbai (data-residency preference), before Phase P6.
+- Decided: Prof. Kranti Bade approved the legal wording on 28 Nov 2026, the four policy pages of `docs/legal/` as published (a CA should still confirm their tax lines). Open: decide whether the pilot database stays on Neon (Singapore) or moves to a paid Postgres in Mumbai (data-residency preference), before Phase P6.
 
 Related: [Chapter 10 — API and Integration](10-api-and-integration.md) · [Chapter 12 — Deployment and Operations](12-deployment-and-operations.md) · [ADR-0004](../adr/0004-closed-loop-wallet-and-upi-autopay.md) · [ADR-0006](../adr/0006-postgresql-centric-data-platform.md)
