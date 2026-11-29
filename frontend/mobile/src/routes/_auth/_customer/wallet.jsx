@@ -19,6 +19,7 @@ import { ScreenError } from "@/components/ScreenError.jsx";
 import { entryLabel } from "@/features/billing/entries.js";
 import { KindnessGullak } from "@/features/billing/KindnessGullak.jsx";
 import { useKindness, useWallet } from "@/features/billing/queries.js";
+import { RefundBalance } from "@/features/billing/RefundBalance.jsx";
 import { useTopUp } from "@/features/billing/useTopUp.jsx";
 import { shortDate, weekdayOf } from "@/features/subscriptions/format.js";
 import { useCurrentCycle } from "@/features/subscriptions/queries.js";
@@ -26,7 +27,7 @@ import { AUTOPAY } from "@/lib/features.js";
 
 const QUICK_RUPEES = [500, 1000, 2000];
 
-/** Wallet: balance, next box, kindness points (not money), recent entries, top up (designs HcWallet, HcTopUp; M5). */
+/** Wallet: balance, next box, kindness points (not money), recent entries, top up, refund my balance (designs HcWallet, HcTopUp; M5 §3.3). */
 // @ts-expect-error route paths are untyped in JavaScript (router plugin disableTypes)
 export const Route = createFileRoute("/_auth/_customer/wallet")({ component: Wallet });
 
@@ -131,6 +132,7 @@ function Wallet() {
         )}
       </section>
       <p className="text-sm leading-[22px] text-fg-secondary">{t("wallet.rules")}</p>
+      <RefundBalance balancePaise={balance} refundablePaise={wallet.data.refundable_paise ?? 0} />
       {AUTOPAY && (
         <Link
           to="/autopay"
