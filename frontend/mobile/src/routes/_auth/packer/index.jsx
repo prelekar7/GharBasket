@@ -20,6 +20,7 @@ import { CodeSheet } from "@/features/packing/CodeSheet.jsx";
 import { dayLine } from "@/features/packing/format.js";
 import { bagCode } from "@/features/packing/lines.js";
 import { usePackingDay, usePrefetchNext, useShortages } from "@/features/packing/queries.js";
+import { ReturnedBag } from "@/features/packing/ReturnedBag.jsx";
 import { useOpenBag } from "@/features/packing/useOpenBag.js";
 import { clockTime, todayIst } from "@/features/subscriptions/format.js";
 
@@ -98,6 +99,7 @@ function QueueList({ day }) {
           </li>
         ))}
       </ol>
+      <ReturnedBag />
       <Account />
       <CodeSheet kind="bag" open={typing} onOpenChange={setTyping} onCode={open} />
     </div>
@@ -117,6 +119,7 @@ function NoBags({ day }) {
         title={t("packer.queue.title")}
       />
       <EmptyState title={t("packer.queue.emptyTitle")} body={t("packer.queue.emptyBody")} />
+      <ReturnedBag />
       <Account />
     </div>
   );
@@ -228,6 +231,7 @@ function AllPacked({ day }) {
           {t("packer.done.load")}
         </Button>
       </div>
+      <ReturnedBag />
       <Account />
       <Sheet open={showOrder} onOpenChange={setShowOrder} title={t("packer.done.loadTitle")}>
         <ol className="m-0 flex list-none flex-col p-0">

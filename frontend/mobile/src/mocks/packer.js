@@ -63,6 +63,11 @@ const PRODUCTS = {
   "P-118": ["cauliflower", "Cauliflower", "फूलगोभी", "फ्लॉवर", 1, "piece", 2],
 };
 const POOL = Object.keys(PRODUCTS);
+/** The bag with a kept item riding on it, and the item (a non-perishable, M6 §3.5). */
+const CARRIED_SEQ = 8;
+const CARRIED_CODE = "P-108";
+/** The packed bag that came back after a second miss (its label is accepted by the returned-bag scan). */
+const RETURNED_SEQ = 21;
 const METHI = "P-101";
 const PALAK = "P-102";
 const pid = (/** @type {string} */ code) => uid("d", Number(code.slice(2)));
@@ -112,7 +117,7 @@ const prefersRefund = (/** @type {number} */ seq) =>
 /**
  * The day's tasks in queue order, without progress. Deterministic, so every screen agrees.
  * @typedef {{ id: string, order_id: string, seq: number, society: typeof SOCIETIES[number], flat: string,
- *   kind: "box" | "addon", lines: { code: string, qty: number }[] }} Planned
+ *   kind: "box" | "addon", lines: { code: string, qty: number, carried?: boolean }[] }} Planned
  * @returns {Planned[]}
  */
 function plan() {
@@ -141,13 +146,16 @@ function plan() {
         "P-114",
       ];
     if (METHI_SHORT.some((m) => m.seq === seq) && !codes.includes(METHI)) codes[0] = METHI;
-    const lines = codes
-      .map((code) => ({ code, qty: seq === 2 && code === METHI ? 2 : 1 }))
-      .sort(
-        (a, b) =>
-          PRODUCTS[a.code][6] - PRODUCTS[b.code][6] ||
-          PRODUCTS[a.code][1].localeCompare(PRODUCTS[b.code][1]),
-      );
+    const lines = /** @type {Planned["lines"]} */ (
+      codes.map((code) => ({ code, qty: seq === 2 && code === METHI ? 2 : 1 }))
+    ).sort(
+      (a, b) =>
+        PRODUCTS[a.code][6] - PRODUCTS[b.code][6] ||
+        PRODUCTS[a.code][1].localeCompare(PRODUCTS[b.code][1]),
+    );
+    // Bag 8 carries a kept item from the household's missed box (M6 §3.5): a line of its own, apart
+    // from the paid toor dal of the same bag.
+    if (seq === CARRIED_SEQ) lines.push({ code: CARRIED_CODE, qty: 1, carried: true });
     return {
       id: uid("c", seq),
       order_id: uid("b", seq),
@@ -269,6 +277,7 @@ const detail = (t, s, lang) => ({
       short_qty: st.short_qty,
       substitute: st.substitute ? productOut(st.substitute, lang) : null,
       done: isDone(st, l.qty),
+      carried: !!l.carried,
     };
   }),
 });
@@ -281,12 +290,21 @@ function staff(request) {
     : problem(403, "auth.forbidden", "This role cannot use packing");
 }
 
-/** The line of the ordered product, or of its substitute. @param {Planned} t @param {TaskState} st @param {string} id */
-const lineOf = (t, st, id) =>
-  t.lines.findIndex((l, i) => {
-    const sub = st.lines[i].substitute;
-    return id === pid(l.code) || (sub !== null && id === pid(sub));
-  });
+/**
+ * The line of the ordered product, or of its substitute. `carried` means the kept item's line;
+ * without it the paid line, or the kept one when the product has no paid line (M6 §3.5).
+ * @param {Planned} t @param {TaskState} st @param {string} id @param {boolean} [carried]
+ */
+const lineOf = (t, st, id, carried = false) => {
+  /** @param {boolean} kept */
+  const find = (kept) =>
+    t.lines.findIndex((l, i) => {
+      const sub = st.lines[i].substitute;
+      return !!l.carried === kept && (id === pid(l.code) || (sub !== null && id === pid(sub)));
+    });
+  const paid = find(false);
+  return carried ? find(true) : paid >= 0 ? paid : find(true);
+};
 
 /** Pick, shortage and complete need a started task that the caller holds. @param {TaskState} st */
 function held(st) {
@@ -417,7 +435,7 @@ export const packerHandlers = [
         return invalid();
       const refused = held(st);
       if (refused) return refused;
-      const i = lineOf(t, st, body.product_id);
+      const i = lineOf(t, st, body.product_id, body.carried === true);
       if (i < 0) return noLine();
       const line = st.lines[i];
       if (body.picked_qty < 0 || body.picked_qty > t.lines[i].qty - line.short_qty)
@@ -438,8 +456,12 @@ export const packerHandlers = [
         return invalid();
       const refused = held(st);
       if (refused) return refused;
-      const i = lineOf(t, st, body.product_id);
+      const i = lineOf(t, st, body.product_id, body.carried === true);
       if (i < 0) return noLine();
+      if (t.lines[i].carried)
+        return problem(422, "hub_ops.qty_invalid", "A kept item takes no shortage.", {
+          reason: "carried",
+        });
       const line = st.lines[i];
       const qty = t.lines[i].qty;
       if (line.short_qty || line.substitute)
@@ -486,6 +508,64 @@ export const packerHandlers = [
       return undefined;
     }),
   ),
+
+  // M6 §3.5: a bag back after a second miss. Packers and hub managers scan its label; the order must
+  // be a packed task of the hub (404 hub_ops.bag_unknown) and refunded (409 hub_ops.bag_not_returned).
+  // In the mock only bag 21 is a returned one: its toor dal is kept for the family, its methi goes to
+  // grade C. Scanning it again answers the same.
+  http.post("*/v1/hubs/:hubId/returned-bags", async ({ request, params }) => {
+    const denied = staff(request);
+    if (denied) return denied;
+    if (params.hubId !== HUB_ID) return problem(403, "auth.forbidden", "Not your hub");
+    const key = request.headers.get("idempotency-key");
+    if (!key)
+      return problem(400, "request.idempotency_key_required", "Idempotency-Key header is required");
+    const body = /** @type {any} */ (await request.json().catch(() => ({})));
+    if (typeof body?.bag_qr !== "string" || body.bag_qr.length > 60) return invalid();
+    const s = load();
+    const t = PLAN.find((x) => bagQr(x) === body.bag_qr);
+    if (!t || s.tasks[t.id].status !== "packed")
+      return problem(404, "hub_ops.bag_unknown", "No packed bag has that label.");
+    if (t.seq !== RETURNED_SEQ)
+      return problem(409, "hub_ops.bag_not_returned", "That bag is not back yet.", {
+        current_status: "delivered",
+      });
+    const lang = langOf(request);
+    const task = taskOut(t, s);
+    const kept = productOut("P-108", lang);
+    return HttpResponse.json({
+      order_id: t.order_id,
+      society: t.society,
+      flat_label: task.flat_label,
+      kept: [
+        {
+          id: uid("a", 0xc001),
+          carry_id: uid("a", 0xc002),
+          from_order_id: t.order_id,
+          society: t.society,
+          flat_label: task.flat_label,
+          product_id: kept.product_id,
+          slug: kept.slug,
+          name: kept.name,
+          step: kept.step,
+          qty: 1,
+          status: "kept",
+          kept_at: new Date().toISOString(),
+          packed_task_id: null,
+          settled_at: null,
+        },
+      ],
+      lots: [
+        {
+          id: uid("a", 0xc003),
+          product_id: pid(METHI),
+          slug: "methi",
+          name: productOut(METHI, lang).name,
+          grade: "C",
+        },
+      ],
+    });
+  }),
 
   // M6 §3.6: items that came in short today (the goods-receipt gap), the bags that can still take
   // the shortage and those that have, each with what the family gets: a substitute they allowed

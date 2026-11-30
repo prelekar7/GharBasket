@@ -180,9 +180,15 @@ function PickBag({ task, day }) {
         </section>
         {progress}
         <div className="mt-auto">
-          <Button variant="secondary" size="lg" block onPress={markShort}>
-            {t("packer.pick.isShort", { item: inBag(next).name })}
-          </Button>
+          {next.carried ? (
+            <p className="m-0 text-[15px] leading-[22px] text-fg-secondary">
+              {t("packer.pick.keptMissing")}
+            </p>
+          ) : (
+            <Button variant="secondary" size="lg" block onPress={markShort}>
+              {t("packer.pick.isShort", { item: inBag(next).name })}
+            </Button>
+          )}
         </div>
         {sheet}
       </div>
@@ -215,8 +221,15 @@ function PickBag({ task, day }) {
       <ul className="m-0 list-none p-0">
         {shown.map((l) => (
           <LineRow
-            key={l.product_id}
+            key={`${l.product_id}:${l.carried ? "kept" : "paid"}`}
             name={inBag(l).name}
+            hint={
+              l.carried
+                ? task.flat_label
+                  ? t("packer.pick.kept", { flat: task.flat_label })
+                  : t("packer.pick.keptNoFlat")
+                : undefined
+            }
             how={
               lineState(l) === "todo"
                 ? lineQty(l)
@@ -255,9 +268,20 @@ function PickBag({ task, day }) {
           {t("packer.pick.allDone")}
         </p>
       )}
+      {!packed && next?.carried && (
+        <p className="m-0 text-[15px] leading-[22px] text-fg-secondary">
+          {t("packer.pick.keptMissing")}
+        </p>
+      )}
       {!packed && (
         <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary" size="lg" block isDisabled={!next} onPress={markShort}>
+          <Button
+            variant="secondary"
+            size="lg"
+            block
+            isDisabled={!next || next.carried}
+            onPress={markShort}
+          >
             {t("packer.pick.short")}
           </Button>
           <Button variant="primary" size="lg" block isDisabled={!!next} onPress={close}>
@@ -272,9 +296,10 @@ function PickBag({ task, day }) {
 
 /**
  * One line of the bag: a tick when picked, a dash when short, the word always beside it.
- * @param {{ name: string, how: string, status: ReturnType<typeof lineState>, word: string }} props
+ * A kept item (`carried`) says where it comes from: the shelf, not the hub's stock (M6 §3.5).
+ * @param {{ name: string, how: string, status: ReturnType<typeof lineState>, word: string, hint?: string }} props
  */
-function LineRow({ name, how, status, word }) {
+function LineRow({ name, how, status, word, hint }) {
   const tick =
     status === "picked"
       ? "border-primary bg-primary text-on-primary"
@@ -293,6 +318,7 @@ function LineRow({ name, how, status, word }) {
       <span className="flex min-w-0 flex-1 flex-col">
         <strong>{name}</strong>
         <span className="text-[15px] leading-[22px] text-fg-secondary">{how}</span>
+        {hint && <span className="text-[15px] leading-[22px] font-semibold text-fg">{hint}</span>}
       </span>
       {word && <span className="text-[15px] leading-[22px] text-fg-secondary">{word}</span>}
     </li>

@@ -308,3 +308,72 @@ describe("shortages", () => {
     expect([methi.reported.length, methi.bags.length]).toEqual([4, 0]);
   });
 });
+
+describe("kept items and returned bags (M6 §3.5)", () => {
+  const BAG = 8;
+
+  it("shows a kept item as a line of its own, marked carried", async () => {
+    const d = await detail(BAG);
+    expect(d.lines.filter((/** @type {any} */ l) => l.carried)).toHaveLength(1);
+    expect(lineOf(d, "toor-dal")).toBeDefined();
+    expect((await detail(3)).lines.every((/** @type {any} */ l) => l.carried === false)).toBe(true);
+  });
+
+  it("picks the kept line with carried: true", async () => {
+    const task = await bySeq(BAG);
+    await post(task, "start", { bag_qr: task.bag_qr });
+    const kept = (await detail(BAG)).lines.find((/** @type {any} */ l) => l.carried);
+    await post(task, "pick", { product_id: kept.product_id, picked_qty: 1, carried: true });
+    const after = (await detail(BAG)).lines.find((/** @type {any} */ l) => l.carried);
+    expect([after.picked_qty, after.done]).toEqual([1, true]);
+  });
+
+  it("refuses a shortage on a kept item", async () => {
+    const task = await bySeq(BAG);
+    await post(task, "start", { bag_qr: task.bag_qr });
+    const kept = (await detail(BAG)).lines.find((/** @type {any} */ l) => l.carried);
+    const res = await post(task, "shortage", {
+      product_id: kept.product_id,
+      short_qty: 1,
+      carried: true,
+    });
+    expect(await problemOf(res)).toEqual([422, "hub_ops.qty_invalid", "carried"]);
+  });
+
+  const RETURNED = `/v1/hubs/${HUB_ID}/returned-bags`;
+  const scan = (/** @type {string} */ bag_qr) => call("POST", RETURNED, { bag_qr });
+
+  it("keeps the household's items from a returned bag, and answers a second scan the same", async () => {
+    const bag = await bySeq(21);
+    const first = await (await scan(bag.bag_qr)).json();
+    expect(first).toMatchObject({
+      order_id: bag.order_id,
+      flat_label: bag.flat_label,
+      kept: [{ name: "Toor dal", qty: 1, status: "kept" }],
+    });
+    expect(first.lots).toHaveLength(1);
+    const again = await (await scan(bag.bag_qr)).json();
+    expect(again.kept[0].id).toBe(first.kept[0].id);
+  });
+
+  it("refuses a bag that is not packed here or not back yet, and needs an Idempotency-Key", async () => {
+    expect(await problemOf(await scan("GB1:0000000000000000000000000000dead"))).toEqual([
+      404,
+      "hub_ops.bag_unknown",
+      undefined,
+    ]);
+    expect(await problemOf(await scan((await bySeq(3)).bag_qr))).toEqual([
+      404,
+      "hub_ops.bag_unknown",
+      undefined,
+    ]);
+    const notBack = await scan((await bySeq(20)).bag_qr);
+    expect(notBack.status).toBe(409);
+    expect(await notBack.json()).toMatchObject({
+      code: "hub_ops.bag_not_returned",
+      current_status: "delivered",
+    });
+    const noKey = await call("POST", RETURNED, { bag_qr: (await bySeq(21)).bag_qr }, {});
+    expect((await noKey.json()).code).toBe("request.idempotency_key_required");
+  });
+});

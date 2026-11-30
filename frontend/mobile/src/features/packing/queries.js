@@ -1,10 +1,10 @@
 import { toast } from "@gharbasket/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { liveQuery } from "dexie";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { todayIst } from "@/features/subscriptions/format.js";
-import { request } from "@/lib/api.js";
+import { ApiError, request } from "@/lib/api.js";
 import { db, enqueue, flush } from "@/lib/outbox.js";
 import { useSession } from "@/lib/session.js";
 import { isDone } from "./lines.js";
@@ -13,9 +13,11 @@ import { isDone } from "./lines.js";
 /** @typedef {{ product_id: string, slug: string, name: string, step: Step }} PackProduct */
 /**
  * One line of a bag, in steps (PackingLineOut). `substitute` is set once the line is swapped; the
- * line is done when `picked_qty + short_qty = qty`.
+ * line is done when `picked_qty + short_qty = qty`. `carried` is a kept item riding on the box at no
+ * charge ("Kept item: from the shelf", M6 §3.5): its own line, apart from a paid line of the same
+ * product, and it takes no shortage.
  * @typedef {PackProduct & { qty: number, picked_qty: number, short_qty: number,
- *   substitute: PackProduct | null, done: boolean }} PackLine
+ *   substitute: PackProduct | null, done: boolean, carried?: boolean }} PackLine
  */
 /**
  * One bag to pack (PackingTaskOut, GET /v1/hubs/{id}/packing-tasks). `seq` is its place in the
@@ -257,13 +259,15 @@ export function usePackingActions() {
     patchRow(task.id, change);
     patchDetail(task.id, /** @type {any} */ (change));
   };
-  /** One line of the open bag, and the done count the queue shows. @param {PackingTask} task @param {string} productId @param {(l: PackLine) => PackLine} change */
-  const patchLine = (task, productId, change) => {
+  /** One line of the open bag (a kept item is its own line, apart from a paid one of the same product), and the done count the queue shows. @param {PackingTask} task @param {PackLine} line @param {(l: PackLine) => PackLine} change */
+  const patchLine = (task, line, change) => {
     client.cancelQueries({ queryKey: ["packing", hubId] });
     /** @type {number | null} */
     let done = null;
     patchDetail(task.id, (d) => {
-      const lines = d.lines.map((l) => (l.product_id === productId ? change(l) : l));
+      const lines = d.lines.map((l) =>
+        l.product_id === line.product_id && !!l.carried === !!line.carried ? change(l) : l,
+      );
       done = lines.filter(isDone).length;
       return { ...d, lines, lines_done: done };
     });
@@ -294,14 +298,21 @@ export function usePackingActions() {
     pick(task, line) {
       actions.started(task);
       const picked = line.qty - line.short_qty;
-      patchLine(task, line.product_id, (l) => ({ ...l, picked_qty: picked }));
-      return send(task, "pick", { product_id: line.product_id, picked_qty: picked });
+      patchLine(task, line, (l) => ({ ...l, picked_qty: picked }));
+      return send(task, "pick", {
+        product_id: line.product_id,
+        picked_qty: picked,
+        // Without it the API means the paid line of the product (M6 §3.5).
+        ...(line.carried ? { carried: true } : {}),
+      });
     },
     /** The steps not picked are refunded. @param {PackingTask} task @param {PackLine} line */
     markShort(task, line) {
+      // A kept item takes no shortage (422 hub_ops.qty_invalid, M6 §3.5): the hub manager refunds a lost one.
+      if (line.carried) return;
       actions.started(task);
       const short = line.qty - line.picked_qty;
-      patchLine(task, line.product_id, (l) => ({ ...l, short_qty: short }));
+      patchLine(task, line, (l) => ({ ...l, short_qty: short }));
       client.invalidateQueries({ queryKey: ["shortages", hubId], refetchType: "none" });
       return send(task, "shortage", {
         product_id: line.product_id,
@@ -355,4 +366,34 @@ export function usePackingActions() {
     },
   };
   return actions;
+}
+
+/**
+ * A bag that came back after a second miss (POST /v1/hubs/{id}/returned-bags, M6 §3.5, ADR-0027):
+ * the household's non-perishables become kept items on the shelf, the rest grade C lots for the
+ * 12:30 run. Needs signal, because the server checks the bag; one key per bag, and the same bag
+ * scanned again answers the first scan's result.
+ * @typedef {{ id: string, name: string, qty: number, step: Step }} KeptItem
+ * @typedef {{ order_id: string, society: { id: string, name: string }, flat_label: string | null,
+ *   kept: KeptItem[], lots: { id: string, name: string }[] }} ReturnedBag
+ */
+export function useReturnedBag() {
+  const hubId = useHubId();
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
+  return useMutation({
+    mutationFn: (/** @type {string} */ bagQr) => {
+      keys.current[bagQr] ??= crypto.randomUUID();
+      return /** @type {Promise<ReturnedBag>} */ (
+        request(`/v1/hubs/${hubId}/returned-bags`, {
+          method: "POST",
+          body: { bag_qr: bagQr },
+          headers: { "idempotency-key": keys.current[bagQr] },
+        })
+      );
+    },
+    // A refused bag (not here, not back yet) is answered the same way again; a dropped connection keeps its key.
+    onError: (e, bagQr) => {
+      if (e instanceof ApiError && e.status < 500) delete keys.current[bagQr];
+    },
+  });
 }
