@@ -2,8 +2,9 @@
 are worked out from a recipe and a number of servings, never typed by hand.
 
 A line is a non-optional vegetable, fruit or salad ingredient, `qty_per_serving * servings`
-rounded up (whole g and ml, quarter pieces and bunches). Kits are created inactive: M6 does not
-assemble them yet, so they cannot be priced or ordered. A recipe change does not move a kit's
+rounded up (whole g and ml, quarter pieces and bunches). Kits are created inactive, so an admin
+checks the lines before activating one like any product; M6 buys and packs a kit as its
+ingredients (M6 §3.7). A recipe change does not move a kit's
 lines until an admin regenerates it, audited.
 """
 
@@ -166,7 +167,7 @@ async def create(session: AsyncSession, body: KitIn, actor: uuid.UUID) -> uuid.U
         shelf_life_h=body.shelf_life_h,
         tags=tags_of(lines),
         nutrition=None,
-        active=False,  # until M6 assembles kits (§3.6)
+        active=False,  # the admin checks the lines, then activates it (§3.6)
         data_source="real",
         version=1,
         updated_by=actor,

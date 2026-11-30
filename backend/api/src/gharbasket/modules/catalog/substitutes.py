@@ -67,6 +67,8 @@ async def substitutes(
     original = await session.get(Product, product_id)
     if original is None or not original.active:
         raise product_not_found()
+    if original.kind == "kit":  # another kit is another recipe, not a like-for-like swap (§3.6)
+        return []
     others = list(
         (
             await session.execute(

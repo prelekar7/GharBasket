@@ -5,6 +5,7 @@ records a shortage bag by bag (§3.2), whose checks apply again at that moment.
 
 import uuid
 from collections import defaultdict
+from collections.abc import Collection
 from datetime import UTC, date, datetime, time
 from decimal import ROUND_FLOOR, Decimal
 
@@ -27,6 +28,7 @@ from gharbasket.modules.orders import api as orders_api
 from gharbasket.platform.locale import Language, localised
 
 Step = tuple[int, str]  # (step_qty, step_unit)
+ZERO = Decimal(0)
 
 
 def _steps(ops_qty: Decimal, step: Step) -> int:
@@ -35,21 +37,20 @@ def _steps(ops_qty: Decimal, step: Step) -> int:
     return int((ops_qty * per / step[0]).to_integral_value(ROUND_FLOOR))
 
 
-async def _have(
+async def _stock(
     session: AsyncSession,
     hub_id: uuid.UUID,
-    steps: dict[uuid.UUID, Step],
+    product_ids: Collection[uuid.UUID],
     cutoff: datetime,
     drawn: dict[tuple[uuid.UUID, str], Decimal],
-) -> dict[uuid.UUID, int | None]:
-    """Steps of each product the hub has: grade A and B lots on hand that are not past their
-    best-before, plus what tasks already drawn down took (`drawn`). None when the step does not
-    convert: its unit is unknown, or stock of the product is counted in another unit."""
+) -> dict[tuple[uuid.UUID, str], Decimal]:
+    """By (product, unit): grade A and B lots on hand that are not past their best-before, plus
+    what tasks already drawn down took (`drawn`)."""
     rows = await session.execute(
         select(InventoryLot.product_id, InventoryLot.unit, func.sum(InventoryLot.qty_on_hand))
         .where(
             InventoryLot.hub_id == hub_id,
-            InventoryLot.product_id.in_(steps),
+            InventoryLot.product_id.in_(product_ids),
             InventoryLot.grade.in_(stock.DRAWN_GRADES),
             InventoryLot.qty_on_hand > 0,
             InventoryLot.best_before > cutoff,
@@ -60,8 +61,21 @@ async def _have(
     for product_id, unit, qty in rows.all():
         ops[(product_id, unit)] += qty
     for key, qty in drawn.items():
-        if key[0] in steps:
+        if key[0] in product_ids:
             ops[key] += qty
+    return ops
+
+
+async def _have(
+    session: AsyncSession,
+    hub_id: uuid.UUID,
+    steps: dict[uuid.UUID, Step],
+    cutoff: datetime,
+    drawn: dict[tuple[uuid.UUID, str], Decimal],
+) -> dict[uuid.UUID, int | None]:
+    """Steps of each product the hub has (`_stock`). None when the step does not convert: its
+    unit is unknown, or stock of the product is counted in another unit."""
+    ops = await _stock(session, hub_id, steps.keys(), cutoff, drawn)
     have: dict[uuid.UUID, int | None] = {}
     for product_id, step in steps.items():
         known = procurement.OPS_UNIT.get(step[1])
@@ -70,6 +84,41 @@ async def _have(
             have[product_id] = None
         else:
             have[product_id] = _steps(mine.get(known[0], Decimal(0)), step)
+    return have
+
+
+async def _kit_have(
+    session: AsyncSession,
+    hub_id: uuid.UUID,
+    kits: dict[uuid.UUID, list[procurement.KitPart]],
+    taken: dict[uuid.UUID, int],
+    step_of: dict[uuid.UUID, Step],
+    cutoff: datetime,
+    drawn: dict[tuple[uuid.UUID, str], Decimal],
+) -> dict[uuid.UUID, int | None]:
+    """Packs of each kit its ingredients cover (§3.7): each ingredient's stock (`_stock`) less what
+    the date's own lines of it take (they were sold as themselves), the kits then served in
+    product id order, each taking the packs its lines still need. None for a kit with no
+    ingredient that converts."""
+    parts = {x.product_id for found in kits.values() for x in found}
+    free = await _stock(session, hub_id, parts, cutoff, drawn)
+    for product_id in parts & taken.keys() - kits.keys():
+        if product_id in step_of and step_of[product_id][1] in procurement.OPS_UNIT:
+            step = step_of[product_id]
+            unit = procurement.OPS_UNIT[step[1]][0]
+            free[(product_id, unit)] -= procurement.to_ops(taken[product_id], *step)
+    have: dict[uuid.UUID, int | None] = {}
+    for kit_id in sorted(kits, key=str):
+        if not kits[kit_id]:
+            have[kit_id] = None
+            continue
+        packs = min(
+            int((max(ZERO, free[(x.product_id, x.unit)]) / x.qty).to_integral_value(ROUND_FLOOR))
+            for x in kits[kit_id]
+        )
+        have[kit_id] = packs
+        for x in kits[kit_id]:
+            free[(x.product_id, x.unit)] -= min(packs, taken.get(kit_id, 0)) * x.qty
     return have
 
 
@@ -109,7 +158,10 @@ async def read(session: AsyncSession, hub_id: uuid.UUID, day: date, lang: Langua
                 taken[line.product_id] += line.qty - line.short_qty
     cutoff = now if day == now.astimezone(packing.IST).date() else _start_of(day)
     drawn = await stock.drawn_picks(session, hub_id, day)
-    have = await _have(session, hub_id, step_of, cutoff, drawn)
+    kits = await procurement.kit_parts(session, list(step_of))
+    plain = {p: step for p, step in step_of.items() if p not in kits}
+    have = await _have(session, hub_id, plain, cutoff, drawn)
+    have |= await _kit_have(session, hub_id, kits, taken, step_of, cutoff, drawn)
 
     def is_reported(line: PackingLine) -> bool:
         return line.short_qty > 0 or line.substitute_product_id is not None

@@ -4869,7 +4869,7 @@ export interface components {
         AdminKit: {
             /**
              * Active
-             * @description False until M6 assembles kits (catalog.kit_not_sellable)
+             * @description False when made; an admin activates it like any product
              */
             active: boolean;
             /**
