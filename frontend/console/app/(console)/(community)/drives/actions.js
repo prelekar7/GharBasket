@@ -161,3 +161,21 @@ export async function saveNgo(id, version, patch) {
   revalidatePath("/drives");
   return { ok: true };
 }
+
+/**
+ * Changes a drive (PATCH /v1/admin/drives/{id}, If-Match) or cancels it (`{ state: "cancelled" }`: donations already
+ * scheduled keep the multiplier).
+ * @param {string} id
+ * @param {number} version the one the page read
+ * @param {Record<string, unknown>} patch
+ * @returns {Promise<Result>}
+ */
+export async function saveDrive(id, version, patch) {
+  try {
+    await apiPatch(`/v1/admin/drives/${encodeURIComponent(id)}`, patch, ifMatch(version));
+  } catch (e) {
+    return failed(e);
+  }
+  revalidatePath("/drives");
+  return { ok: true };
+}

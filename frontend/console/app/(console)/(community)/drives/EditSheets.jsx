@@ -1,11 +1,12 @@
 "use client";
 
-import { Button, Checkbox, Select, Sheet, Switch, TextField, toast } from "@gharbasket/ui";
+import { Button, Checkbox, Dialog, Select, Sheet, Switch, TextField, toast } from "@gharbasket/ui";
 import { useState, useTransition } from "react";
-import { saveNgo, saveRate } from "./actions.js";
-import { ngoPatch, rateBody } from "./edit.js";
+import { saveDrive, saveNgo, saveRate } from "./actions.js";
+import { drivePatch, ngoPatch, rateBody } from "./edit.js";
 
 /**
+ * @typedef {import("./DrivesView.jsx").Drive} Drive
  * @typedef {import("./DrivesView.jsx").PointRate} PointRate
  * @typedef {import("./DrivesView.jsx").Ngo} Ngo
  */
@@ -25,6 +26,12 @@ const ACCEPTS = [
   { value: "food", label: "Surplus food" },
   { value: "meals", label: "Donated meals" },
 ];
+const LANG_NAMES = /** @type {const} */ ([
+  ["en", "English"],
+  ["hi", "Hindi"],
+  ["mr", "Marathi"],
+]);
+const MULTIPLIERS = ["1", "1.5", "2", "2.5", "3"].map((v) => ({ value: v, label: `${v}×` }));
 
 /** A message under the form's fields when the API refused without naming one. @param {{ text?: string }} props */
 function FormError({ text }) {
@@ -213,5 +220,163 @@ export function NgoEditSheet({ ngo, onClose }) {
       ))}
       <FormError text={errors.accepts ?? errors.form} />
     </Sheet>
+  );
+}
+
+/**
+ * Change or cancel a drive. A running drive can only be extended; an upcoming one can move. Cancelling asks first and keeps
+ * the multiplier for donations already scheduled. The name and description are kept in three languages, so all three are shown
+ * and sent together.
+ * @param {{ drive: Drive, ngos: Ngo[], today: string, onClose: () => void }} props
+ */
+export function DriveEditSheet({ drive, ngos, today, onClose }) {
+  const [form, setForm] = useState({
+    starts_on: drive.starts_on,
+    ends_on: drive.ends_on,
+    multiplier: String(drive.multiplier),
+    goal_items: drive.goal_items == null ? "" : String(drive.goal_items),
+    ngo_id: drive.ngo?.id ?? "",
+    name: { ...drive.texts.name },
+    description: { en: "", hi: "", mr: "", ...drive.texts.description },
+  });
+  const [errors, setErrors] = useState(/** @type {Record<string, string>} */ ({}));
+  const [confirm, setConfirm] = useState(false);
+  const [pending, start] = useTransition();
+  const running = drive.state === "running";
+  // The NGOs that can take this drive's items; the one it already has stays in the list so the choice shows.
+  const takers = ngos.filter(
+    (n) =>
+      n.id === drive.ngo?.id ||
+      (n.status === "active" && n.verified && n.accepts.includes("items")),
+  );
+
+  /** @param {Record<string, unknown>} patch @param {string} done */
+  function send(patch, done) {
+    start(async () => {
+      const res = await saveDrive(drive.id, drive.version, patch);
+      if (!res.ok) return setErrors({ ...res.fields, form: res.message });
+      toast(done);
+      onClose();
+    });
+  }
+
+  function submit() {
+    const { patch, errors: found } = drivePatch(drive, form, today);
+    setErrors(found);
+    if (!patch) return;
+    if (Object.keys(patch).length === 0) return onClose();
+    send(patch, `${drive.name} saved`);
+  }
+
+  return (
+    <>
+      <Sheet
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={`Edit ${drive.name}`}
+        description={
+          running
+            ? "This drive is running, so its dates can only be extended."
+            : "This drive has not started, so its dates can still move."
+        }
+        footer={
+          <Footer
+            pending={pending}
+            onCancel={onClose}
+            onSave={submit}
+            extra={
+              <Button variant="danger" isDisabled={pending} onPress={() => setConfirm(true)}>
+                Cancel drive
+              </Button>
+            }
+          />
+        }
+      >
+        {LANG_NAMES.map(([lang, label]) => (
+          <TextField
+            key={`name-${lang}`}
+            label={`Name in ${label}`}
+            value={form.name[lang]}
+            onChange={(v) => setForm((f) => ({ ...f, name: { ...f.name, [lang]: v } }))}
+            isInvalid={!!errors[`name_${lang}`]}
+            errorMessage={errors[`name_${lang}`]}
+          />
+        ))}
+        {LANG_NAMES.map(([lang, label]) => (
+          <TextField
+            key={`description-${lang}`}
+            label={`What it asks for, in ${label}`}
+            description={
+              lang === "en" ? "Optional. Leave all three empty for no description." : undefined
+            }
+            value={form.description[lang]}
+            onChange={(v) =>
+              setForm((f) => ({ ...f, description: { ...f.description, [lang]: v } }))
+            }
+            isInvalid={!!errors[`description_${lang}`]}
+            errorMessage={errors[`description_${lang}`]}
+          />
+        ))}
+        <TextField
+          label="Starts"
+          type="date"
+          value={form.starts_on}
+          isDisabled={running}
+          onChange={(starts_on) => setForm((f) => ({ ...f, starts_on }))}
+          isInvalid={!!errors.starts_on}
+          errorMessage={errors.starts_on}
+        />
+        <TextField
+          label="Ends"
+          type="date"
+          value={form.ends_on}
+          onChange={(ends_on) => setForm((f) => ({ ...f, ends_on }))}
+          isInvalid={!!errors.ends_on}
+          errorMessage={errors.ends_on}
+        />
+        <Select
+          label="Points multiplier"
+          options={
+            MULTIPLIERS.some((m) => m.value === form.multiplier)
+              ? MULTIPLIERS
+              : [...MULTIPLIERS, { value: form.multiplier, label: `${form.multiplier}×` }]
+          }
+          value={form.multiplier}
+          onChange={(multiplier) => setForm((f) => ({ ...f, multiplier }))}
+          error={errors.multiplier}
+        />
+        <TextField
+          label="Goal, in items"
+          description="Leave empty for no goal. Kilograms count as one item each."
+          inputMode="numeric"
+          value={form.goal_items}
+          onChange={(goal_items) => setForm((f) => ({ ...f, goal_items }))}
+          isInvalid={!!errors.goal_items}
+          errorMessage={errors.goal_items}
+        />
+        <Select
+          label="Items go to"
+          options={[
+            { value: "", label: "Not decided yet" },
+            ...takers.map((n) => ({ value: n.id, label: n.name })),
+          ]}
+          value={form.ngo_id}
+          onChange={(ngo_id) => setForm((f) => ({ ...f, ngo_id }))}
+        />
+        <FormError text={errors.form} />
+      </Sheet>
+      <Dialog
+        isOpen={confirm}
+        onOpenChange={setConfirm}
+        title={`Cancel ${drive.name}?`}
+        confirmLabel="Cancel this drive"
+        cancelLabel="Keep it"
+        tone="danger"
+        onConfirm={() => send({ state: "cancelled" }, `${drive.name} cancelled`)}
+      >
+        Donations already scheduled keep the multiplier. No new donation will count towards it. This
+        can’t be undone.
+      </Dialog>
+    </>
   );
 }

@@ -24,7 +24,8 @@ export const NOW = "2026-10-06T11:10:00+05:30";
  * @typedef {{ id: string, code: string, name: string, description: string | null, scope: "platform" | "hub" | "society",
  *   hub_id: string | null, society_id: string | null, codes: string[], multiplier: number, starts_on: string,
  *   ends_on: string, cancelled: boolean, ngo: NgoCard | null, goal_items: number | null,
- *   progress: { pledged: number, verified: number }, version: number }} Drive
+ *   progress: { pledged: number, verified: number }, version: number,
+ *   i18n?: { name: Record<string, string>, description: Record<string, string> | null } }} Drive
  * @typedef {{ id: string, name: string, kind: "food_bank" | "shelter" | "school" | "other", hub_ids: string[],
  *   accepts: ("items" | "food" | "meals")[], registration_ref: string | null, verified: boolean,
  *   status: "active" | "paused", note: string | null, coordinator: { name: string, phone_e164: string } | null,
@@ -93,6 +94,14 @@ const seedDrives = () => [
     goal_items: 200,
     progress: { pledged: 40, verified: 31 },
     version: 1,
+    i18n: {
+      name: { en: "Diwali drive", hi: "दिवाली अभियान", mr: "दिवाळी मोहीम" },
+      description: {
+        en: "Clothes, books, toys, school bags, utensils",
+        hi: "कपड़े, किताबें, खिलौने, स्कूल बैग, बर्तन",
+        mr: "कपडे, पुस्तके, खेळणी, शाळेच्या बॅग, भांडी",
+      },
+    },
   },
   {
     id: mockUuid("b900", 2),
@@ -238,9 +247,9 @@ export function hubDenied(request, hubId) {
 /** The cursor page of the contract. @template T @param {T[]} items */
 export const page = (items) => HttpResponse.json({ items, next_cursor: null });
 
-/** `state` is computed from the dates in IST, except `cancelled`. @param {Drive} d */
-function driveOut(d) {
-  const { cancelled, ...rest } = d;
+/** `state` is computed from the dates in IST, except `cancelled`. @param {Drive} d @param {string} [lang] */
+function driveOut(d, lang = "en") {
+  const { cancelled, i18n, ...rest } = d;
   const state = cancelled
     ? "cancelled"
     : d.ends_on < TODAY
@@ -248,7 +257,13 @@ function driveOut(d) {
       : d.starts_on > TODAY
         ? "upcoming"
         : "running";
-  return { ...rest, state };
+  // Names are kept in three languages (M9 §3.4); the API answers in the request's language, English when it has none.
+  return {
+    ...rest,
+    name: i18n?.name[lang] ?? rest.name,
+    description: i18n ? (i18n.description?.[lang] ?? null) : rest.description,
+    state,
+  };
 }
 
 /** @param {unknown} v */
@@ -259,6 +274,18 @@ const donationOut = (d) => ({ ...d });
 
 /** What the hub sees of a donation in its queue: the donor's place, never a name or phone. @param {Donation} d */
 const queueOut = (d) => ({ ...donationOut(d), photo_urls: photoUrls(d.photos) });
+
+/** The request's `Accept-Language`, one of en, hi, mr. @param {Request} request */
+const languageOf = (request) => {
+  const lang = (request.headers.get("accept-language") ?? "en").slice(0, 2);
+  return ["hi", "mr"].includes(lang) ? lang : "en";
+};
+
+/** A drive's texts in three languages; one made without translations has its English everywhere. @param {Drive} d */
+const i18nOf = (d) => ({
+  name: { en: d.name, hi: d.name, mr: d.name },
+  description: d.description ? { en: d.description, hi: d.description, mr: d.description } : null,
+});
 
 const NGO_KINDS = ["food_bank", "shelter", "school", "other"];
 const REJECT_REASONS = ["unusable", "not_accepted", "unsafe", "other"];
@@ -302,7 +329,7 @@ export const communityHandlers = [
     if (denied) return denied;
     const state = new URL(request.url).searchParams.get("state");
     const items = communityStore()
-      .drives.map(driveOut)
+      .drives.map((d) => driveOut(d, languageOf(request)))
       .filter((d) => (state ? d.state === state : d.state === "running" || d.state === "upcoming"))
       .sort((a, b) => b.starts_on.localeCompare(a.starts_on));
     return page(items);
@@ -452,6 +479,94 @@ export const communityHandlers = [
     if (JSON.stringify(next) !== JSON.stringify(ngo))
       Object.assign(ngo, next, { version: ngo.version + 1 });
     return HttpResponse.json(ngo, { headers: { etag: `"${ngo.version}"` } });
+  }),
+
+  // PATCH /v1/admin/drives/{id} (admin, hub manager for a hub or society drive in their hub; If-Match = version): any of
+  // starts_on, ends_on, multiplier, goal_items, ngo_id (null removes it), codes, or state: "cancelled". Scope, hub and society
+  // stay. A running drive's dates may only be extended; an ended or cancelled drive keeps its dates.
+  http.patch("*/v1/admin/drives/:id", async ({ request, params }) => {
+    const denied = need(request, ["admin", "hub_manager"]);
+    if (denied) return denied;
+    const drive = communityStore().drives.find((d) => d.id === params.id);
+    const role = roleOf(request);
+    if (
+      !drive ||
+      (role === "hub_manager" && drive.hub_id !== null && drive.hub_id !== KHARGHAR_HUB_ID)
+    )
+      return problem(404, "community.drive_not_found", "No such drive");
+    if (role === "hub_manager" && drive.scope === "platform")
+      return problem(403, "auth.forbidden", "A hub manager changes their own hub's drives");
+    const stale = checkIfMatch(request, drive.version);
+    if (stale) return stale;
+    const body = /** @type {Record<string, any> | null} */ (await request.json().catch(() => null));
+    const before = driveOut(drive);
+    /** @type {Record<string, any>} */
+    const next = { ...drive };
+    const errors = [];
+    if (body?.state !== undefined && body.state !== "cancelled")
+      errors.push(fieldError("state", "Only cancelled can be set", "literal_error"));
+    if (body?.multiplier !== undefined) {
+      const m = Number(body.multiplier);
+      if (!(m >= 1 && m <= 3 && Number.isInteger(m * 10)))
+        errors.push(fieldError("multiplier", "1.0 to 3.0, one decimal"));
+      else next.multiplier = m;
+    }
+    if (body?.goal_items !== undefined) next.goal_items = body.goal_items;
+    const whole = (/** @type {any} */ t, /** @type {number} */ max) =>
+      ["en", "hi", "mr"].every((l) => {
+        const v = String(t?.[l] ?? "").trim();
+        return v.length >= 1 && v.length <= max;
+      });
+    if (body?.name !== undefined) {
+      if (!whole(body.name, 80))
+        errors.push(fieldError("name", "Give the name in every language (up to 80)", "missing"));
+      else {
+        next.name = body.name.en.trim();
+        next.i18n = { ...(drive.i18n ?? i18nOf(drive)), name: body.name };
+      }
+    }
+    if (body?.description !== undefined) {
+      if (body.description !== null && !whole(body.description, 500))
+        errors.push(fieldError("description", "Write it in every language (up to 500)", "missing"));
+      else {
+        next.description = body.description?.en.trim() ?? null;
+        next.i18n = {
+          ...(next.i18n ?? drive.i18n ?? i18nOf(drive)),
+          description: body.description,
+        };
+      }
+    }
+    if (body?.codes !== undefined) next.codes = body.codes;
+    if (body?.ngo_id !== undefined) {
+      const ngo = communityStore().ngos.find((n) => n.id === body.ngo_id);
+      if (body.ngo_id !== null && !ngo)
+        return problem(404, "community.ngo_not_found", "No such NGO");
+      if (ngo && !ngo.accepts.includes("items"))
+        return problem(422, "community.ngo_does_not_accept", "That NGO does not take items");
+      next.ngo = ngo ? { id: ngo.id, name: ngo.name } : null;
+    }
+    const dates = before.state === "running" || before.state === "upcoming";
+    for (const field of ["starts_on", "ends_on"]) {
+      if (body?.[field] === undefined) continue;
+      if (!isDate(body[field])) errors.push(fieldError(field, "Pick a date", "date_parsing"));
+      else if (dates) next[field] = body[field];
+    }
+    if (errors.length) return problem(422, "request.invalid", "Check the form", { errors });
+    const started = before.state === "running";
+    if (
+      next.ends_on < next.starts_on ||
+      (started && (next.starts_on !== drive.starts_on || next.ends_on < drive.ends_on)) ||
+      (before.state === "upcoming" && next.starts_on < TODAY)
+    )
+      return problem(422, "community.drive_dates_invalid", "Check the dates of the drive", {
+        errors: [fieldError("ends_on", "Pick valid dates")],
+      });
+    if (body?.state === "cancelled" && before.state !== "ended") next.cancelled = true;
+    if (JSON.stringify(next) !== JSON.stringify(drive))
+      Object.assign(drive, next, { version: drive.version + 1 });
+    return HttpResponse.json(driveOut(drive, languageOf(request)), {
+      headers: { etag: `"${drive.version}"` },
+    });
   }),
 
   // GET /v1/admin/donations?hub_id=&status=picked_up : oldest first, with the donor's place and 5-minute photo links
