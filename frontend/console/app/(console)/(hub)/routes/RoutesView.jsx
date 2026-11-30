@@ -34,6 +34,10 @@ const LEGEND = [
   { kind: /** @type {const} */ ("van"), label: "Van now" },
   { kind: /** @type {const} */ ("route"), label: "Planned route" },
 ];
+const KINDS_OF_DAY = [
+  { value: "box", label: "Boxes" },
+  { value: "tiffin", label: "Tiffins" },
+];
 const DAYS = [
   { value: "today", label: "Today" },
   { value: "tomorrow", label: "Tomorrow" },
@@ -42,16 +46,32 @@ const DAYS = [
 /** @param {{ stops: { seq: number, status: string, eta_now: string | null }[] } | null} live @param {number} seq */
 const liveStopOf = (live, seq) => live?.stops.find((s) => s.seq === seq);
 
-/** What a stop is called when it has no society (a food bank or a kitchen pickup). @param {import("./data.js").RouteStop} s */
+/** What a stop is called when it has no society: a kitchen by her name (tiffin routes, §3.7), a food bank drop. @param {import("./data.js").RouteStop} s */
 const stopName = (s) =>
   s.society?.name ??
-  (s.kind === "bank" ? "Food bank drop" : s.kind === "kitchen" ? "Kitchen pickup" : "Stop");
+  (s.kind === "bank"
+    ? "Food bank drop"
+    : s.kind === "kitchen"
+      ? (s.kitchen?.display_name ?? "Kitchen pickup")
+      : "Stop");
+
+/** Where a stop is on the map: its society's gate, or a kitchen. @param {import("./data.js").RouteStop} s */
+const stopPoint = (s) => s.society?.location ?? s.kitchen?.location ?? null;
 
 /** @param {import("./data.js").RouteStop} s @param {string | null} etaNow */
 function windowText(s, etaNow) {
-  if (s.handed_over_at) return `handed over ${formatTime(s.handed_over_at)}`;
+  if (s.handed_over_at)
+    return `${s.kind === "kitchen" ? "collected" : "handed over"} ${formatTime(s.handed_over_at)}`;
   if (s.status === "skipped") return "skipped";
   return `ETA ${formatClock(etaNow ?? s.eta)}`;
+}
+
+/** The second line of a tiffin route's stop card: what it is, and what rides. @param {import("./data.js").RouteStop} s */
+function tiffinWhere(s) {
+  const load = plural(s.portions, "portion", "portions");
+  return s.kind === "kitchen"
+    ? `Kitchen pickup · ready by ${formatClock(s.kitchen?.ready_by)} · ${load}`
+    : [s.slot?.label, load].filter(Boolean).join(" · ");
 }
 
 /** The card's status: the first stop still to do is the one the van is heading for. @param {import("./data.js").RouteStop[]} stops @param {boolean} running */
@@ -72,11 +92,19 @@ function cardStatuses(stops, running) {
 /**
  * The live map and stop list of one day's routes, the way the rider and the captains see it, and the day's plan.
  * @param {{ date: string, day: import("./data.js").Day, routes: import("./data.js").RouteRecord[],
- *   plan: import("./data.js").RoutePlan | null, hub: { name: string, lat: number | null, lng: number | null },
+ *   kind: import("./data.js").Kind, plan: import("./data.js").RoutePlan | null,
+ *   hub: { name: string, lat: number | null, lng: number | null },
  *   capacity: Record<string, number>, canPlan: boolean, fleet: Fleet }} props
  */
-export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fleet }) {
+export function RoutesView({ date, day, kind, routes, plan, hub, capacity, canPlan, fleet }) {
   const [pending, startTransition] = useTransition();
+  const [, setKind] = useQueryState(
+    "kind",
+    parseAsStringLiteral(["box", "tiffin"])
+      .withDefault("box")
+      .withOptions({ shallow: false, startTransition, clearOnDefault: true }),
+  );
+  const tiffin = kind === "tiffin";
   const [, setDay] = useQueryState(
     "day",
     parseAsStringLiteral(["today", "tomorrow"])
@@ -132,8 +160,9 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fl
             },
           ]
         : []),
-      ...route.stops.flatMap((s) =>
-        s.society
+      ...route.stops.flatMap((s) => {
+        const point = stopPoint(s);
+        return point
           ? [
               {
                 id: `stop-${s.seq}`,
@@ -144,12 +173,12 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fl
                     ? `done ${formatTime(s.handed_over_at)}`
                     : `ETA ${formatClock(liveStopOf(live, s.seq)?.eta_now ?? s.eta_now ?? s.eta)}`
                 }`,
-                lat: s.society.location.lat,
-                lng: s.society.location.lng,
+                lat: point.lat,
+                lng: point.lng,
               },
             ]
-          : [],
-      ),
+          : [];
+      }),
       ...(van
         ? [
             {
@@ -165,7 +194,7 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fl
   }, [route, van, hub, riderName, live]);
   const line = useMemo(() => {
     if (!route) return [];
-    const ids = route.stops.filter((s) => s.society).map((s) => `stop-${s.seq}`);
+    const ids = route.stops.filter((s) => stopPoint(s)).map((s) => `stop-${s.seq}`);
     return hub.lat !== null ? ["hub", ...ids, "hub"] : ids;
   }, [route, hub]);
   const statuses = route ? cardStatuses(route.stops, running) : [];
@@ -175,20 +204,30 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fl
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-0.5">
           <h1 className="font-display text-[28px] leading-[34px] font-semibold">
-            Routes · {formatDay(date)}
+            {tiffin ? "Tiffin routes" : "Routes"} · {formatDay(date)}
           </h1>
           <p className="text-sm leading-5 text-fg-secondary">
             {plan?.published_at
-              ? `Published at ${formatTime(plan.published_at)} by the route solver. The van’s position updates every 15 seconds while it’s out.`
-              : "The route solver plans the day’s routes from the locked boxes, and a hub manager publishes them for the riders."}
+              ? `Published at ${formatTime(plan.published_at)} by the route solver. The ${tiffin ? "rider’s" : "van’s"} position updates every 15 seconds while it’s out.`
+              : tiffin
+                ? "The route solver plans the lunch tiffin routes from the kitchens’ assignments, and a hub manager publishes them for the riders."
+                : "The route solver plans the day’s routes from the locked boxes, and a hub manager publishes them for the riders."}
           </p>
         </div>
-        <SegmentedControl
-          label="Day"
-          options={DAYS}
-          value={day}
-          onChange={(v) => setDay(v === "tomorrow" ? "tomorrow" : "today")}
-        />
+        <div className="flex flex-wrap gap-3">
+          <SegmentedControl
+            label="Kind"
+            options={KINDS_OF_DAY}
+            value={kind}
+            onChange={(v) => setKind(v === "tiffin" ? "tiffin" : "box")}
+          />
+          <SegmentedControl
+            label="Day"
+            options={DAYS}
+            value={day}
+            onChange={(v) => setDay(v === "tomorrow" ? "tomorrow" : "today")}
+          />
+        </div>
       </div>
 
       <div
@@ -199,7 +238,11 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fl
           <div className="rounded-md bg-surface p-4">
             <EmptyState
               title={`No route for ${day === "today" ? "today" : "tomorrow"} yet`}
-              body="The solver plans the routes at 23:15 the night before, from the locked boxes. A hub manager can also solve a plan now."
+              body={
+                tiffin
+                  ? "The solver plans the tiffin routes at 09:35 on the day, from the kitchens’ assignments. A hub manager can also solve a plan now."
+                  : "The solver plans the routes at 23:15 the night before, from the locked boxes. A hub manager can also solve a plan now."
+              }
             />
           </div>
         ) : (
@@ -249,21 +292,22 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fl
                     <RouteStopCard
                       n={s.seq}
                       society={stopName(s)}
-                      where={s.slot?.label ?? ""}
+                      where={tiffin ? tiffinWhere(s) : (s.slot?.label ?? "")}
                       captain={
-                        statuses[i] === "current"
+                        statuses[i] === "current" || s.kind === "kitchen"
                           ? undefined
                           : s.rider_mode
                             ? "The rider hands over"
                             : (s.captain?.display_name ?? undefined)
                       }
                       window={windowText(s, liveStopOf(live, s.seq)?.eta_now ?? s.eta_now)}
-                      crates={s.crates}
-                      bags={s.bags}
+                      crates={tiffin ? undefined : s.crates}
+                      bags={tiffin ? undefined : s.bags}
                       status={statuses[i]}
                       onNavigate={() => window.open(s.navigate_url, "_blank", "noopener")}
                     />
                     {canPlan &&
+                      s.kind === "drop" &&
                       s.captain &&
                       !s.rider_mode &&
                       (s.status === "pending" || s.status === "arrived") &&
@@ -279,14 +323,14 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fl
         )}
         <div className="grid items-start gap-4 min-[900px]:grid-cols-2">
           <SolverPanel plan={plan} route={route} capacity={capacity} />
-          <PlanPanel plan={plan} date={date} canPlan={canPlan} />
+          <PlanPanel plan={plan} date={date} kind={kind} canPlan={canPlan} />
         </div>
       </div>
     </>
   );
 }
 
-/** @typedef {{ vehicles: { id: string, label: string, kind: string, crates: number }[], riders: { user_id: string, name: string }[] }} Fleet */
+/** @typedef {{ vehicles: { id: string, label: string, kind: string, carries: number }[], riders: { user_id: string, name: string }[] }} Fleet  `carries`: crates of a three-wheeler, tiffins of a two-wheeler */
 
 const NO_RIDER = "none";
 
@@ -310,7 +354,14 @@ function ChangeRoute({ route, fleet, index }) {
       : [{ value: route.vehicle.id, label: `${route.vehicle.label} (deactivated)` }]),
     ...vans.map((v) => ({
       value: v.id,
-      label: v.crates > 0 ? `${v.label} · ${plural(v.crates, "crate", "crates")}` : v.label,
+      label:
+        v.carries > 0
+          ? `${v.label} · ${
+              v.kind === "two_wheeler"
+                ? plural(v.carries, "tiffin", "tiffins")
+                : plural(v.carries, "crate", "crates")
+            }`
+          : v.label,
     })),
   ];
   const riderOptions = [
@@ -440,7 +491,9 @@ function SolverPanel({ plan, route, capacity }) {
     route
       ? [
           "Load",
-          `${route.crates} of ${capacity[route.vehicle.id] ?? "?"} crates · ${plural(route.bags, "bag", "bags")}`,
+          route.kind === "tiffin"
+            ? `${route.stops.filter((s) => s.kind === "kitchen").reduce((n, s) => n + s.portions, 0)} of ${capacity[route.vehicle.id] ?? "?"} portions · ${plural(route.bags, "tiffin", "tiffins")}`
+            : `${route.crates} of ${capacity[route.vehicle.id] ?? "?"} crates · ${plural(route.bags, "bag", "bags")}`,
         ]
       : null,
     route
@@ -490,9 +543,9 @@ const PLAN_BADGE = /** @type {const} */ ({
 
 /**
  * The day's plan: its state, its problems, and for a hub manager the buttons to solve again and to publish.
- * @param {{ plan: import("./data.js").RoutePlan | null, date: string, canPlan: boolean }} props
+ * @param {{ plan: import("./data.js").RoutePlan | null, date: string, kind: import("./data.js").Kind, canPlan: boolean }} props
  */
-function PlanPanel({ plan, date, canPlan }) {
+function PlanPanel({ plan, date, kind, canPlan }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   // One Idempotency-Key per click on a button; a new one only after the answer came.
@@ -514,7 +567,7 @@ function PlanPanel({ plan, date, canPlan }) {
   function solve() {
     keys.current.solve ||= newKey();
     start(async () => {
-      const r = await solvePlan(keys.current.solve, date);
+      const r = await solvePlan(keys.current.solve, date, kind);
       if (r.ok) keys.current.solve = "";
       toast(r.ok ? "Solving the routes. This takes a few seconds." : r.message);
     });
@@ -526,7 +579,13 @@ function PlanPanel({ plan, date, canPlan }) {
     start(async () => {
       const r = await publishPlan(keys.current.publish, plan.id, problems.length > 0);
       if (r.ok) keys.current.publish = "";
-      toast(r.ok ? "Published. Riders and the packing floor follow the new routes." : r.message);
+      toast(
+        r.ok
+          ? kind === "tiffin"
+            ? "Published. Riders follow the new tiffin routes."
+            : "Published. Riders and the packing floor follow the new routes."
+          : r.message,
+      );
     });
   }
 

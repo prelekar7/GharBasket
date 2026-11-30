@@ -92,7 +92,7 @@ test("a vehicle needs a free label, sane limits and a rider of the hub", async (
 });
 
 test("today's route is out with stops that carry the society's position, and its live snapshot comes first", async () => {
-  const routes = await call("GET", `${HUB}/routes?date=${TODAY}`);
+  const routes = await call("GET", `${HUB}/routes?date=${TODAY}&kind=box`);
   assert.equal(routes.body.items.length, 1);
   const [summary] = routes.body.items;
   assert.equal(summary.status, "in_progress");
@@ -293,7 +293,7 @@ test("a route's rider and van change before the route starts, with If-Match, and
   assert.deepEqual([off.body.rider, off.body.version], [null, v0 + 2]);
 
   // The route that is out cannot change; neither can a role that is not the hub manager.
-  const out = (await call("GET", `${HUB}/routes?date=${TODAY}`)).body.items[0];
+  const out = (await call("GET", `${HUB}/routes?date=${TODAY}&kind=box`)).body.items[0];
   const started = await call("PATCH", `/v1/routes/${out.id}`, {
     body: { rider_user_id: SUNIL },
     version: out.version,
@@ -330,9 +330,116 @@ test("a hub manager switches a stop to rider mode for the day, unless it was han
     [true, detail.stops[1].rider_mode, detail.version],
   );
 
-  const today = (await call("GET", `${HUB}/routes?date=${TODAY}`)).body.items[0];
+  const today = (await call("GET", `${HUB}/routes?date=${TODAY}&kind=box`)).body.items[0];
   const out = (await call("GET", `/v1/routes/${today.id}`)).body;
   const handed = out.stops.find((/** @type {any} */ s) => s.status === "handed_over");
   assert.equal((await patch(handed.id, out.version)).body.code, "logistics.already_handed_over");
   assert.equal((await patch("nope", 1)).body.code, "logistics.stop_not_found");
+});
+
+test("today's lunch tiffin route is a tiffin route on a two-wheeler, kitchen first, and lists apart from the boxes (§3.7)", async () => {
+  const all = await call("GET", `${HUB}/routes?date=${TODAY}`);
+  assert.deepEqual(all.body.items.map((/** @type {any} */ r) => r.kind).sort(), ["box", "tiffin"]);
+  const tiffins = await call("GET", `${HUB}/routes?date=${TODAY}&kind=tiffin`);
+  assert.equal(tiffins.body.items.length, 1);
+  const [summary] = tiffins.body.items;
+  assert.deepEqual(
+    [summary.kind, summary.vehicle.label, summary.vehicle.kind, summary.rider, summary.status],
+    ["tiffin", "TW-3", "two_wheeler", null, "published"],
+  );
+  assert.equal(summary.bags, 4); // tiffins are counted at the kitchen, not again at their drops
+  assert.equal(
+    (await call("GET", `${HUB}/routes?date=${TOMORROW}&kind=tiffin`)).body.items.length,
+    0,
+  );
+
+  const plans = await call("GET", `${HUB}/route-plans?date=${TODAY}&kind=tiffin`);
+  assert.deepEqual(
+    plans.body.items.map((/** @type {any} */ p) => [p.kind, p.source, p.model, p.status]),
+    [["tiffin", "nearest", "tiffin-nn-v0", "published"]],
+  );
+  const boxPlans = await call("GET", `${HUB}/route-plans?date=${TODAY}&kind=box`);
+  assert.ok(boxPlans.body.items.every((/** @type {any} */ p) => p.kind === "box"));
+
+  const detail = await call("GET", `/v1/routes/${summary.id}`);
+  const [kitchen, sunrise, krishna] = detail.body.stops;
+  assert.deepEqual(
+    [kitchen.kind, kitchen.society, kitchen.slot, kitchen.kitchen.display_name, kitchen.portions],
+    ["kitchen", null, null, "Lata tai", 6],
+  );
+  assert.ok(kitchen.kitchen.location.lat > 0 && kitchen.kitchen.ready_by === "11:30");
+  assert.equal(kitchen.tiffins.length, 4);
+  assert.deepEqual(
+    [
+      sunrise.kind,
+      sunrise.society.name,
+      sunrise.slot.label,
+      sunrise.tiffins.length,
+      sunrise.rider_mode,
+    ],
+    ["drop", "Sunrise Towers", "12:30 to 1:30 PM", 3, false],
+  );
+  assert.deepEqual([krishna.rider_mode, krishna.captain], [true, null]);
+});
+
+test("a tiffin route's rider and van change like a box route's, to a two-wheeler that fits the portions", async () => {
+  const [route] = (await call("GET", `${HUB}/routes?date=${TODAY}&kind=tiffin`)).body.items;
+  const vehicles = (await call("GET", `${HUB}/vehicles`)).body.items;
+  const find = (/** @type {string} */ label) =>
+    vehicles.find((/** @type {any} */ v) => v.label === label);
+  const small = await call("POST", `${HUB}/vehicles`, {
+    body: { label: "TW-5", kind: "two_wheeler", capacity_tiffins: 5 },
+  });
+  const roomy = await call("POST", `${HUB}/vehicles`, {
+    body: { label: "TW-6", kind: "two_wheeler" },
+  });
+  let version = route.version;
+  const patch = (/** @type {object} */ body) =>
+    call("PATCH", `/v1/routes/${route.id}`, { body, version });
+
+  const set = await patch({ rider_user_id: SUNIL });
+  assert.deepEqual(
+    [set.status, set.body.rider.name, set.body.kind],
+    [200, "Sunil Gaikwad", "tiffin"],
+  );
+  version = set.body.version;
+  assert.equal((await patch({ vehicle_id: find("EV-1").id })).status, 422); // a box van
+  assert.equal((await patch({ vehicle_id: find("TW-1").id })).status, 422); // deactivated
+  assert.equal(
+    (await patch({ vehicle_id: small.body.id })).body.code,
+    "logistics.vehicle_too_small",
+  );
+  const moved = await patch({ vehicle_id: roomy.body.id });
+  assert.deepEqual([moved.body.vehicle.label, moved.body.version], ["TW-6", version + 1]);
+});
+
+test("a tiffin solve is its own plan: it runs beside the box plan and publishing it leaves the boxes alone", async () => {
+  const bad = await call("POST", `${HUB}/route-plans`, { body: { date: TODAY, kind: "dinner" } });
+  assert.equal(bad.status, 422);
+  const started = await call("POST", `${HUB}/route-plans`, {
+    body: { date: TODAY, kind: "tiffin" },
+  });
+  assert.deepEqual(
+    [started.status, started.body.kind, started.body.status],
+    [202, "tiffin", "queued"],
+  );
+  assert.equal(
+    (await call("POST", `${HUB}/route-plans`, { body: { date: TODAY, kind: "tiffin" } })).body.code,
+    "logistics.solve_running",
+  );
+  await call("GET", `/v1/route-plans/${started.body.id}`);
+  const done = await call("GET", `/v1/route-plans/${started.body.id}`);
+  assert.deepEqual([done.body.status, done.body.source], ["solved", "nearest"]);
+  assert.ok(done.body.routes.every((/** @type {any} */ r) => r.kind === "tiffin"));
+
+  const published = await call("POST", `/v1/route-plans/${started.body.id}/publish`, { body: {} });
+  assert.equal(published.body.status, "published");
+  const tiffinPlans = (await call("GET", `${HUB}/route-plans?date=${TODAY}&kind=tiffin`)).body
+    .items;
+  assert.deepEqual(
+    tiffinPlans.map((/** @type {any} */ p) => p.status),
+    ["published", "superseded"],
+  );
+  const boxPlans = (await call("GET", `${HUB}/route-plans?date=${TODAY}&kind=box`)).body.items;
+  assert.equal(boxPlans.find((/** @type {any} */ p) => p.status === "published")?.kind, "box");
 });
