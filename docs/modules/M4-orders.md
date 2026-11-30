@@ -363,7 +363,7 @@ POST /v1/orders                       customer; Idempotency-Key required (one pe
 | 201 `{ id, delivery_date, slot, kitchen_id }` | 201 `OrderOut` with `tiffin` |
 
 **As built (tiffin menus).**
-- `catalog.tiffin_menus` is M2's table (M2 §4); M2 reads it through `catalog.api.tiffin_menus(hub_id, first, last, meal)` (approved only) and `catalog.api.tiffin_menu(id)` (any status). M2 has no endpoints to write or approve menus yet (M2 lists only the `tiffin_menus:write` permission), so menus are written by seed or tests until that flow is specified.
+- `catalog.tiffin_menus` is M2's table (M2 §4); M2 reads it through `catalog.api.tiffin_menus(hub_id, first, last, meal)` (approved only) and `catalog.api.tiffin_menu(id)` (any status). Kitchens write their own menus (M2 §3.5) and the hub reviews them (M2 §3.4); tests write them directly.
 - `GET /v1/tiffin-menus`: `date` is optional (default: every date from tomorrow to tomorrow + 6) and must lie in that window (else 422 `orders.date_out_of_range`); `meal` filters. Menus past their `order_by` are left out. A caller without a household gets 422 `orders.hub_required`. The kitchen's `display_name` comes from `partners.api.profile_card` (empty when the partner record is missing).
 
 **As built (direct tiffin orders).**

@@ -2757,6 +2757,58 @@ export interface paths {
         patch: operations["edit_kitchen_v1_kitchens_me_patch"];
         trace?: never;
     };
+    "/v1/kitchens/me/tiffin-menus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your kitchen's tiffin menus of every status, by date and meal (default: today to 7 days on; at most 31 days) */
+        get: operations["my_menus_v1_kitchens_me_tiffin_menus_get"];
+        put?: never;
+        /** Offer a tiffin for a date and meal: it goes to the hub's review */
+        post: operations["create_menu_v1_kitchens_me_tiffin_menus_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/kitchens/me/tiffin-menus/{menu_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit your menu while it waits, was sent back or was withdrawn: it goes to review again (If-Match) */
+        patch: operations["edit_menu_v1_kitchens_me_tiffin_menus__menu_id__patch"];
+        trace?: never;
+    };
+    "/v1/kitchens/me/tiffin-menus/{menu_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take your menu down (a withdrawn menu: 200, unchanged); booked orders stand */
+        post: operations["withdraw_menu_v1_kitchens_me_tiffin_menus__menu_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/kitchens/{partner_id}/inspection": {
         parameters: {
             query?: never;
@@ -9867,6 +9919,14 @@ export interface components {
             /** Skills */
             skills: string[];
         };
+        /** KitchenMenus */
+        KitchenMenus: {
+            /**
+             * Items
+             * @description Every status, by date and meal
+             */
+            items: components["schemas"]["TiffinMenuReview"][];
+        };
         /** KitchenPatchIn */
         KitchenPatchIn: {
             /** Address */
@@ -10707,6 +10767,18 @@ export interface components {
              * @description Null for now (M8 §3.5)
              */
             photo_url: string | null;
+        };
+        /**
+         * MenuNameIn
+         * @description The menu's name; `hi` and `mr` default to `en`.
+         */
+        MenuNameIn: {
+            /** En */
+            en: string;
+            /** Hi */
+            hi?: string | null;
+            /** Mr */
+            mr?: string | null;
         };
         /** MenuProduct */
         MenuProduct: {
@@ -17112,6 +17184,31 @@ export interface components {
              */
             status: "to_collect" | "on_route" | "with_captain" | "delivered" | "undelivered" | "left_behind";
         };
+        /** TiffinMenuIn */
+        TiffinMenuIn: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Meal
+             * @enum {string}
+             */
+            meal: "lunch" | "dinner";
+            /** @description Null: the dishes' names joined, in each language */
+            name?: components["schemas"]["MenuNameIn"] | null;
+            /**
+             * Price Paise
+             * @description Per portion, 2 000 to 1 00 000 paise
+             */
+            price_paise: number;
+            /**
+             * Recipe Ids
+             * @description 1 to 6 distinct recipes, in menu order
+             */
+            recipe_ids: string[];
+        };
         /** TiffinMenuOut */
         TiffinMenuOut: {
             /**
@@ -17150,6 +17247,17 @@ export interface components {
              * @example 11000
              */
             price_paise: number;
+        };
+        /**
+         * TiffinMenuPatch
+         * @description Any of the dishes, the price and the name; the date and meal are fixed.
+         */
+        TiffinMenuPatch: {
+            name?: components["schemas"]["MenuNameIn"] | null;
+            /** Price Paise */
+            price_paise?: number | null;
+            /** Recipe Ids */
+            recipe_ids?: string[] | null;
         };
         /** TiffinMenuReview */
         TiffinMenuReview: {
@@ -31628,6 +31736,323 @@ export interface operations {
             };
             /** @description request.precondition_required: send If-Match */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    my_menus_v1_kitchens_me_tiffin_menus_get: {
+        parameters: {
+            query?: {
+                /** @description Default: today (IST) */
+                from?: string | null;
+                /** @description Default: today + 7 days */
+                to?: string | null;
+            };
+            header?: {
+                "x-active-role"?: string | null;
+                "accept-language"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KitchenMenus"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.kitchen_not_found, catalog.menu_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request.invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_menu_v1_kitchens_me_tiffin_menus_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-active-role"?: string | null;
+                "accept-language"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TiffinMenuIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TiffinMenuReview"];
+                };
+            };
+            /** @description http.400: the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.kitchen_not_found, catalog.menu_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.menu_exists (menu_id), catalog.kitchen_not_active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.menu_invalid (reasons: date_out_of_range, recipe_inactive, price_invalid, skills_missing; skills), request.invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    edit_menu_v1_kitchens_me_tiffin_menus__menu_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-active-role"?: string | null;
+                "accept-language"?: string | null;
+                "If-Match"?: string | null;
+            };
+            path: {
+                menu_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TiffinMenuPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TiffinMenuReview"];
+                };
+            };
+            /** @description http.400: the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.kitchen_not_found, catalog.menu_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.menu_approved, catalog.menu_closed, catalog.kitchen_not_active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.version_conflict */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.menu_invalid (reasons: date_out_of_range, recipe_inactive, price_invalid, skills_missing; skills), request.invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request.precondition_required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    withdraw_menu_v1_kitchens_me_tiffin_menus__menu_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-active-role"?: string | null;
+                "accept-language"?: string | null;
+            };
+            path: {
+                menu_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TiffinMenuReview"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.kitchen_not_found, catalog.menu_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.menu_closed (past order_by) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request.invalid */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

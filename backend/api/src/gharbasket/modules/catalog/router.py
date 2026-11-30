@@ -14,6 +14,7 @@ from gharbasket.modules.catalog import permissions as _permissions  # noqa: F401
 from gharbasket.modules.catalog import pricing, recipes, service
 from gharbasket.modules.catalog.admin_router import router as admin_router
 from gharbasket.modules.catalog.calendar_prices_router import router as calendar_prices_router
+from gharbasket.modules.catalog.kitchen_menus_router import router as kitchen_menus_router
 from gharbasket.modules.catalog.kits_router import router as kits_router
 from gharbasket.modules.catalog.pricing import HubPrice
 from gharbasket.modules.catalog.recipe_admin_router import router as recipe_admin_router
@@ -60,6 +61,7 @@ router.include_router(admin_router)  # the console's editor (§3.3)
 router.include_router(recipe_admin_router)
 router.include_router(calendar_prices_router)
 router.include_router(tiffin_review_router)  # the tiffin menu review (§3.4)
+router.include_router(kitchen_menus_router)  # the kitchen's own menus (§3.5)
 router.include_router(kits_router)  # kits from recipes (§3.6)
 
 # Products change rarely; the PWA's service worker caches them per language (spec §3.1).

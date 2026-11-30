@@ -10,3 +10,6 @@ PERMISSIONS.allow("catalog_editor", "catalog:admin_read", "recipes:curate")
 PERMISSIONS.allow("hub_manager", "tiffin_menus:read", "tiffin_menus:review")
 PERMISSIONS.allow("catalog_editor", "tiffin_menus:read", "tiffin_menus:review")
 PERMISSIONS.allow("admin", "tiffin_menus:read", "tiffin_menus:review")
+# The kitchen's own menus (§3.5): she reads, creates, edits and withdraws hers; the service checks
+# "own" through partners.api.
+PERMISSIONS.allow("kitchen_partner", "tiffin_menus:write")

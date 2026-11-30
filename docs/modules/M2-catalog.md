@@ -1,6 +1,6 @@
 # M2 — Catalog & Pricing
 
-**Status:** Draft v1.3. §3.1 (products, search, prices, substitutes) and §3.2 (recipes, festivals) are frozen for S1; §3.3 (catalog admin) drafted 2026-10-09, frozen on approval; §3.4 (tiffin menu review) drafted 2026-10-25, frozen on approval, built (as built, below); §3.6 (kits from recipes) drafted 2026-11-30, frozen on approval, built except M6's assembly (next step); the kitchen's own menu writes are refined when they are built (spec-first).
+**Status:** Draft v1.3. §3.1 (products, search, prices, substitutes) and §3.2 (recipes, festivals) are frozen for S1; §3.3 (catalog admin) drafted 2026-10-09, frozen on approval; §3.4 (tiffin menu review) drafted 2026-10-25, frozen on approval, built (as built, below); §3.5 (the kitchen's own menus) drafted 2026-11-30, frozen on approval, built; §3.6 (kits from recipes) drafted 2026-11-30, frozen on approval, built except M6's assembly (next step).
 **Owner:** Prathamesh Relekar (backend), Yash Salunkhe (screens) · **QA:** Rhythm Thakur, Manish Raje (also curate translations and search synonyms)
 **Phase / Sprint:** P2 / S1
 **Postgres schema:** `catalog` · **Python package:** `gharbasket.modules.catalog`
@@ -37,6 +37,7 @@ Everything that can be planned or sold: vegetables, fruits, staples, cut-vegetab
 | GET / POST / PATCH / DELETE | `/v1/admin/festivals[/{date}/{code}/{region}]` | admin | Required (POST) | §3.3 |
 | GET | `/v1/hubs/{id}/tiffin-menus?status=&from=&to=` | catalog_editor, admin; hub_manager (hub, read) | — | §3.4; the review list, every status |
 | POST | `/v1/tiffin-menus/{id}/approve` · `/send-back` · `/reopen` | hub_manager (hub), catalog_editor, admin | — | §3.4; only approved menus are bookable (M4 §3.5) |
+| GET / POST / PATCH | `/v1/kitchens/me/tiffin-menus[/{id}]`, `POST …/{id}/withdraw` | kitchen_partner (own) | — | §3.5; `If-Match` on PATCH |
 | GET / POST | `/v1/admin/kits[/{product_id}]`, `…/preview`, `…/{product_id}/regenerate` | admin (write); admin, hub_manager, catalog_editor (read) | Required (POST create) | §3.6 |
 
 ### 3.1 Catalog contract (frozen for S1)
@@ -308,14 +309,14 @@ DELETE /v1/hubs/{hub_id}/price-lists/{id}          204; only a list whose valid_
 ### 3.4 Tiffin menu review (drafted 2026-10-25, frozen on approval)
 The console's Tiffin menus page (`(admin)/tiffin-menus`) builds against this. Today it calls these paths as `@proposal`s (`mocks/tiffin.js`). A menu is one kitchen's offer for a date and meal (§4, M8 §3.4). Customers book it through `GET /v1/tiffin-menus` (M4 §3.5), which lists **approved menus only**, as it already does. Same sign-in and review rules as §3.1.
 
-**Who writes menus today: nobody but the seed.** The kitchen app's Menu screen sets capacity and skills (M8 §3.4), not dishes. M4 §3.5 notes that menus are written by seed or tests "until that flow is specified". This section specifies the review only. The kitchen's own create and edit (`tiffin_menus:write`, kitchen_partner own) stay unspecified. Until they exist, `just seed` writes menus as `submitted`.
+**Who writes menus.** The kitchen herself, through §3.5 (drafted 2026-11-30): she creates and edits a menu (it goes to `submitted`) and withdraws it. This section is the review.
 
 ```
 Statuses : submitted → approved | sent_back      the review
-           sent_back → submitted                 the kitchen's edit (unspecified, above)
+           sent_back → submitted                 the kitchen's edit (§3.5)
            approved  → submitted                 reopen; sent_back → submitted by reopen as well
                                                  (the console's undo)
-           withdrawn                             kept for the kitchen's own take-down; unused in v1
+           withdrawn                             the kitchen's own take-down (§3.5)
            only approved menus are bookable; a reopened or sent-back menu leaves
            GET /v1/tiffin-menus at once, and orders already booked stand (M4 §3.5)
 
@@ -367,7 +368,7 @@ every action: 404 "catalog.menu_not_found" (unknown id) · 403 "auth.forbidden" 
 - **The list.** Paged by a cursor on the same order (waiting first by `submitted_at`, then date, meal and id). `from` and `to` default to today and today + 7 (IST). `contains` lists the dishes' non-optional ingredients in dish order, then by English name, each name once. `rules` are all false for a menu without dishes. `kitchen.display_name` is null if the partner record is gone; the card is read once per kitchen through `partners.api.profile_card`.
 - **Send-back note.** Trimmed; blank is 422 like a missing one.
 - **Migration.** One file shared with M9 §3.9 (`20261025_1500_catalog_community_review_columns`): `submitted_at` starts as the menu's `created_at`, `version` at 1, and `draft` rows become `submitted`.
-- **Seed.** `just seed` does not write tiffin menus yet (menus are written by tests until the kitchen's own flow is specified), so there is nothing to change there.
+- **Seed.** `just seed` does not write tiffin menus; kitchens write their own (§3.5), tests write them directly.
 
 | Mock today (`mocks/tiffin.js`) | Contract |
 |---|---|
@@ -382,6 +383,60 @@ every action: 404 "catalog.menu_not_found" (unknown id) · 403 "auth.forbidden" 
 | 404 `tiffin.not_found`, 409 `tiffin.not_waiting` | 404 `catalog.menu_not_found`, 409 `catalog.menu_not_submitted` |
 | Staff roles admin, hub_manager | Same: review by the hub manager (own hub), catalog_editor and admin |
 
+### 3.5 The kitchen's own menus (drafted 2026-11-30, built)
+The kitchen app's "My menus" screen builds against this. A kitchen partner offers a tiffin for a date and meal: she picks the dishes from the catalog's recipes and sets the price; the menu goes to the hub's review (§3.4), and customers can book it once a reviewer approves it (M4 §3.5). The endpoints are M2's (the menu is `catalog.tiffin_menus`); her kitchen is read through `partners.api` (M8).
+
+```
+Statuses : (new)     → submitted                 POST
+           submitted | sent_back | withdrawn → submitted    PATCH (a re-submission: version + 1;
+                                                 decided_at, decided_by and note cleared)
+           submitted | sent_back | approved  → withdrawn    POST …/withdraw (her take-down)
+           approved: PATCH refused; she withdraws it, or the hub reopens it (§3.4)
+           nothing moves after the menu's order_by (T-1 21:00 IST)
+
+TiffinMenuIn : {
+  "date": "2026-12-02", "meal": "lunch" | "dinner",
+  "recipe_ids": [ "…" ],                1 to 6 distinct active recipes (GET /v1/recipes), in menu order
+  "price_paise": 11000,                 per portion, 2 000 to 1 00 000 (₹20 to ₹1,000)
+  "name": { "en": "Puran poli thali", "hi"?, "mr"? } | null }   en 1 to 60 characters; hi and mr
+                                        default to en; null: the dishes' names joined, per language
+
+GET  /v1/kitchens/me/tiffin-menus?from=&to=     kitchen_partner (own; tiffin_menus:write)
+     default today … today + 7; at most 31 days; Cache-Control: no-store
+  200 { "items": [ TiffinMenuReview ] }         every status, by date and meal
+POST /v1/kitchens/me/tiffin-menus               TiffinMenuIn
+  201 TiffinMenuReview (submitted, version 1), ETag
+  409 "catalog.menu_exists" { "menu_id" }       she has a menu for that date and meal (any status)
+PATCH /v1/kitchens/me/tiffin-menus/{id}         If-Match; any of recipe_ids, price_paise, name
+                                                (name absent: kept; null: the dishes' names);
+                                                date and meal are fixed: 422 request.invalid
+  200 TiffinMenuReview (submitted, version + 1), ETag
+  409 "catalog.menu_approved" · 409 "catalog.menu_closed" · 412 "catalog.version_conflict"
+  428 "request.precondition_required"
+POST /v1/kitchens/me/tiffin-menus/{id}/withdraw  body {}
+  200 TiffinMenuReview (withdrawn, version + 1)  a withdrawn menu again: 200, unchanged
+  409 "catalog.menu_closed"
+POST, PATCH: 422 "catalog.menu_invalid" { "reasons": [ "date_out_of_range" | "recipe_inactive" |
+             "price_invalid" | "skills_missing" ], "skills"?: [ … ] }
+every call:  404 "catalog.kitchen_not_found" (no kitchen partner record) · 404 "catalog.menu_not_found"
+             (unknown id, or another kitchen's) · 409 "catalog.kitchen_not_active" (a create or
+             edit by a suspended or departed kitchen) · 403 "auth.forbidden" (no tiffin_menus:write)
+```
+
+- **Her kitchen.** `partners.api.partner_for_user(user, "kitchen")`, in a hub her `kitchen_partner` grant covers. A kitchen that is `active` or `paused` creates and edits (a paused one plans next week); a `suspended` or departed (`left`) one only reads and withdraws.
+- **Dates.** A menu's date runs from the first date whose `order_by` is still ahead (tomorrow, until 21:00 IST today) to today + 14, the capacity window (M8 §3.4). Any other date is `date_out_of_range`. An edit or withdrawal at or after `order_by` is 409 `catalog.menu_closed`: customers may have booked it, and the 21:30 round (M8 §3.4) runs on what stands.
+- **Approved menus stay as approved.** Customers booked the dishes they saw, so an approved menu is not edited. She withdraws it: it leaves `GET /v1/tiffin-menus` at once and **orders already booked stand** (M4 §3.5, as with a reopen). She stays their preferred cook; if she cannot cook them she sets that meal's capacity to 0 or declines the offer, and the round moves them (M8 §3.4). A withdrawn menu is offered again by a `PATCH` (back to `submitted`), not a new `POST`.
+- **The tiffin product.** Each menu has its own product of kind `tiffin` (§3.3: "tiffins come from kitchens' menus"), made by the `POST` and changed only with its menu: slug `tiffin-<32 hex>`, category `tiffins` (made on first use), step 1 `piece` (one portion), `shelf_life_h` 6, names from `name` (or the dishes), and the tags below. Orders reference it (M4 §3.5), so it is never deleted; an approved menu's product never changes. Menu products are left out of `GET /v1/products` (unless `kind=tiffin`), search and the planner's catalog, and publish no `catalog.product_changed`.
+- **Skills come from the dishes, never from her.** The product's tags are the skills a cook needs (M8 §3.4): `egg` if any dish's `diet` is egg, else `veg`; and each of `jain`, `no_onion_garlic` and `diabetic` when every dish has that rule (`jain_ok`, `no_onion_garlic`, `diabetic_ok`, §3.2) and her kitchen has the skill; plus `fasting_ok` when every dish is fasting-ok. The diet skill is required: a kitchen without it gets `skills_missing` with `skills`, because the round would never give her own menu's orders to her.
+- **The price is hers.** Within ₹20 to ₹1,000 per portion; the reviewer judges it (§3.4). What she is paid is M8's rate card (§3.6 there); M2 never computes either.
+- **Order of refusals.** 404 (kitchen, then menu), 409 `catalog.kitchen_not_active`, then for a `PATCH` 412, then the status (`catalog.menu_approved`), then `catalog.menu_closed`, then 422 `catalog.menu_invalid` with every reason in the order listed. A `POST` checks `catalog.menu_invalid` before `catalog.menu_exists`.
+- **Concurrency.** `PATCH` and withdraw lock the menu row and reload it, like a review decision (§3.4), so a review and her edit never cross. The unique (partner_id, date, meal) settles two `POST`s at once: the second is 409 `catalog.menu_exists`.
+- **No Idempotency-Key.** No money or order moves; a repeated `POST` is 409 `catalog.menu_exists` with the id, a repeated withdraw a 200.
+- **Audit and events.** A create or edit is audit-logged (`catalog.tiffin_menu_submitted`, before and after) and publishes `catalog.tiffin_menu_submitted { menu_id, partner_id, hub_id, date, meal, version }`, so M11 can tell the hub's reviewers later (no template in v1). A withdrawal is audit-logged and publishes `catalog.tiffin_menu_withdrawn { menu_id, partner_id, hub_id, date, meal, was }` (`was`: the status before). A repeated withdraw writes and publishes nothing.
+- **Response.** The same `TiffinMenuReview` as §3.4, so she sees the reviewer's note and name on a sent-back menu.
+- **New facade:** `partners.api.kitchen_skills(partner_id) -> list[str] | None` (M8, read-only).
+- **No migration.** The table already has every column (§4, §3.4's migration).
+- **Tests.** Create (201, product made with derived tags, event, audit); duplicate date and meal 409; dates outside the window, inactive or unknown recipes, a price out of range and a missing diet skill 422 with reasons; edit of a submitted menu (version + 1) and of a sent-back one (re-submitted, note cleared), stale and missing If-Match; an approved menu's edit 409; withdraw of an approved menu (leaves the customers' list) and its repeat; edit or withdraw after `order_by` 409; another kitchen's menu 404; a customer 403; the list's window and order.
 ### 3.6 Kits from recipes (drafted 2026-11-30, frozen on approval)
 US-7. A kit is a product of kind `kit`: one pack of cut vegetables for one recipe and a number of servings (a "Pav bhaji kit, serves 4"). An admin makes it from a recipe in the console. Its lines are worked out from the recipe, never typed by hand, so the kit stays consistent with the recipe's ingredients. Same sign-in and console rules as §3.3.
 
@@ -454,6 +509,7 @@ The console lists kits with `GET /v1/admin/products?kind=kit`. A kit's names, ca
 Columns added by §3.3 (one migration): `version` and `updated_by` on `products`, `recipes` and `price_lists` (plus `updated_at` on `price_lists`); `fasting_reviewed_by`, `fasting_reviewed_at`, `diabetic_reviewed_by` and `diabetic_reviewed_at` on `recipes`; `source` (panchang, manual), `updated_by` and `updated_at` on `festival_calendar`.
 
 ## 5. Events
+**Published:** `catalog.prices_published` (gains `replaced: bool`, §3.3), `catalog.product_changed { product_id, changed, active }`, `catalog.recipe_changed { recipe_id, changed, active }` (new, §3.3), `catalog.tiffin_menu_decided { menu_id, partner_id, hub_id, date, meal, status }` (new, §3.4), `catalog.tiffin_menu_submitted { menu_id, partner_id, hub_id, date, meal, version }` and `catalog.tiffin_menu_withdrawn { menu_id, partner_id, hub_id, date, meal, was }` (new, §3.5). **Consumed:** `intel.substitutions_learned` (refresh learned scores).
 **Published:** `catalog.prices_published` (gains `replaced: bool`, §3.3), `catalog.product_changed { product_id, changed, active }` (`changed` may hold `kit_lines`, §3.6), `catalog.recipe_changed { recipe_id, changed, active }` (new, §3.3), `catalog.tiffin_menu_decided { menu_id, partner_id, hub_id, date, meal, status }` (new, §3.4). **Consumed:** `intel.substitutions_learned` (refresh learned scores).
 
 ## 6. Jobs
@@ -471,12 +527,13 @@ Both jobs are outbox consumers of `catalog.product_changed` (ADR-0021).
 | `catalog:write` | admin (also kits, §3.6) |
 | `recipes:curate` | catalog_editor, admin (a recipe's `names`, `fasting_ok` and `diabetic_ok`; §3.3) |
 | `prices:write` | hub_manager (hub), admin |
-| `tiffin_menus:write` | kitchen_partner (own; the menu write is not specified yet, §3.4) |
+| `tiffin_menus:write` | kitchen_partner (own: her kitchen's menus, §3.5) |
 | `tiffin_menus:read` | catalog_editor, admin, hub_manager (hub) (the review list, §3.4) |
 | `tiffin_menus:review` | hub_manager (hub), catalog_editor, admin (approve, send back, reopen; §3.4, owner 2026-10-25) |
 | `catalog:admin_read` | admin, hub_manager (the admin lists in §3.3, to build price lists), catalog_editor |
 
 ## 8. Screens
+**Mobile:** product detail sheet, search, substitute sheet (shared with M3), tiffin menu browsing, the kitchen's My menus (§3.5). **Console:** catalog and recipes editor, price lists, festival calendar, tiffin menu approvals.
 **Mobile:** product detail sheet, search, substitute sheet (shared with M3), tiffin menu browsing. **Console:** catalog and recipes editor, kits from recipes (§3.6), price lists, festival calendar, tiffin menu approvals.
 
 ## 9. Tests required
@@ -485,10 +542,11 @@ Both jobs are outbox consumers of `catalog.product_changed` (ADR-0021).
 - Contract (§3.1): search finds every listed spelling in the top 3; a price is per step and in paise; substitutes never include the product itself; a hub manager cannot publish for another hub; the same Idempotency-Key replays a price list.
 - Data quality: every recipe ingredient references an active product; every product has en/hi/mr names before publishing.
 
+- The kitchen's own menus (§3.5): the tests listed there.
 - Kits (§3.6): lines from the recipe with rounding; a recipe without fresh ingredients, an inactive recipe or ingredient, a duplicate kit are refused; a kit is created inactive and cannot be activated yet; regenerate is a no-op on an unchanged recipe and audited otherwise; only an admin writes.
 - Catalog admin (§3.3): every write is audited and bumps `version`; stale `If-Match` 412, missing 428; slug, kind and step are immutable; a missing language is refused; a restricted tag change recomputes the rules of every recipe using the product, in one transaction; deactivating an ingredient of an active recipe is refused; a past price list cannot be replaced or deleted, a future one can; a hub manager cannot touch another hub's lists or any product; a catalog editor can change a recipe's names and fasting and diabetic flags and nothing else (403 with `fields`); the seed adds missing rows and never overwrites a console-edited row or a manual/verified festival.
 ## 10. Dependencies
-M0. The caller's hub comes from their household through `identity.api` (M1); M1 adds the `catalog_editor` staff role (§3.3). Embeddings via `intel_gateway.api` (M10). No dependency on M3/M4 (they depend on M2). The tiffin menu review (§3.4) reads `partners.api.profile_card` (M8) and `identity.api.user_names`.
+M0. The caller's hub comes from their household through `identity.api` (M1); M1 adds the `catalog_editor` staff role (§3.3). Embeddings via `intel_gateway.api` (M10). No dependency on M3/M4 (they depend on M2). The tiffin menu review (§3.4) reads `partners.api.profile_card` (M8) and `identity.api.user_names`; the kitchen's own menus (§3.5) read `partners.api.partner_for_user` and `partners.api.kitchen_skills`.
 
 ## 11. Open questions
 - **Decided (Oct 2026):** nutrition per 100 g comes from IFCT 2017 (ICMR-NIN) through the `@ifct2017/compositions` transcription, mapped by hand per product (`data/external/nutrition/`); five foods IFCT lacks use the NIN Nutritive Value of Indian Foods. Daily targets per age band are ICMR-NIN RDA 2020 (`rda.json`, a hypothesis until ratified). `ProductOut.nutrition` and the planner catalog's `nutrition_per_serving` carry it.

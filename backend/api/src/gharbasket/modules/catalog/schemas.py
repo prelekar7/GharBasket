@@ -598,6 +598,64 @@ class SendBackIn(BaseModel):
     note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
+# --- the kitchen's own menus (§3.5) ---------------------------------------------------------------
+
+MenuName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class MenuNameIn(BaseModel):
+    """The menu's name; `hi` and `mr` default to `en`."""
+
+    model_config = {"extra": "forbid"}
+
+    en: MenuName
+    hi: MenuName | None = None
+    mr: MenuName | None = None
+
+
+Dishes = Annotated[
+    list[uuid.UUID],
+    Field(min_length=1, max_length=6, description="1 to 6 distinct recipes, in menu order"),
+]
+MenuPrice = Annotated[int, Field(description="Per portion, 2 000 to 1 00 000 paise")]
+
+
+def _distinct(ids: list[uuid.UUID] | None) -> list[uuid.UUID] | None:
+    if ids is not None and len(set(ids)) != len(ids):
+        raise ValueError("a dish is listed twice")
+    return ids
+
+
+class TiffinMenuIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    date: date
+    meal: Literal["lunch", "dinner"]
+    recipe_ids: Dishes
+    price_paise: MenuPrice
+    name: MenuNameIn | None = Field(
+        default=None, description="Null: the dishes' names joined, in each language"
+    )
+
+    _distinct_dishes = field_validator("recipe_ids")(_distinct)
+
+
+class TiffinMenuPatch(BaseModel):
+    """Any of the dishes, the price and the name; the date and meal are fixed."""
+
+    model_config = {"extra": "forbid"}
+
+    recipe_ids: Dishes | None = None
+    price_paise: MenuPrice | None = None
+    name: MenuNameIn | None = None
+
+    _distinct_dishes = field_validator("recipe_ids")(_distinct)
+
+
+class KitchenMenus(BaseModel):
+    items: list[TiffinMenuReview] = Field(description="Every status, by date and meal")
+
+
 # --- kits from recipes (spec §3.6) ---------------------------------------------------------------
 
 

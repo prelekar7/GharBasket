@@ -44,7 +44,7 @@ from gharbasket.modules.partners.facts import (
     assignment_run_facts,
     partner_facts,
 )
-from gharbasket.modules.partners.models import Application, Partner
+from gharbasket.modules.partners.models import Application, Kitchen, Partner
 from gharbasket.modules.partners.payouts import (
     PayoutAccount,
     PayoutEligibility,
@@ -171,6 +171,13 @@ async def profile_card(session: AsyncSession, partner_id: uuid.UUID) -> ProfileC
     partner_photo upload purpose exists (§11)."""
     partner = await session.get(Partner, partner_id)
     return None if partner is None else ProfileCard(partner.display_name, None)
+
+
+async def kitchen_skills(session: AsyncSession, partner_id: uuid.UUID) -> list[str] | None:
+    """A kitchen's menu skills (§3.4), for M2's checks of her own menus (M2 §3.5); None without a
+    kitchen."""
+    kitchen = await session.get(Kitchen, partner_id)
+    return None if kitchen is None else list(kitchen.skills)
 
 
 async def tiffin_pickups(

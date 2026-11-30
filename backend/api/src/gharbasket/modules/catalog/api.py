@@ -350,8 +350,9 @@ async def line_grams(
 
 async def plan_catalog(session: AsyncSession, hub_id: uuid.UUID | None) -> PlanCatalog:
     """Every active product with today's hub price, and every active recipe with its
-    ingredients and cost per serving; the planner's whole menu, loaded once per job run."""
-    rows = await session.execute(select(Product).where(Product.active))
+    ingredients and cost per serving; the planner's whole menu, loaded once per job run. Kitchens'
+    menu products (kind `tiffin`, §3.5) are not ingredients and are left out."""
+    rows = await session.execute(select(Product).where(Product.active, Product.kind != "tiffin"))
     products_rows = list(rows.scalars())
     prices = await prices_for(session, hub_id, [p.id for p in products_rows]) if hub_id else {}
     products = {
