@@ -14,10 +14,10 @@ import { toCsv } from "@/lib/priceList.js";
  * @typedef {{ product_id: string, slug: string, name: string, names: import("@/lib/catalog.js").Names,
  *   category: { id: string, slug: string, name: string }, step: import("@/lib/catalog.js").Step,
  *   price_paise: number, mrp_paise: number | null }} PriceItem
- * A row of GET /v1/hubs/{id}/price-lists (@proposal, not in the contract yet); the page adds `status`,
- * derived from `valid_from`.
- * @typedef {{ id: string, valid_from: string, status: "current" | "scheduled" | "history", published_at: string,
- *   published_by: string, items_count: number, changed_count: number }} PriceListRow
+ * A row of GET /v1/hubs/{id}/price-lists (PriceListSummary); the page adds `status`, derived from `valid_from`.
+ * @typedef {{ id: string, valid_from: string, status: "current" | "scheduled" | "history", created_at: string,
+ *   published_by: { id: string, name: string | null } | null, items_count: number, version: number,
+ *   editable: boolean }} PriceListRow
  */
 
 const PRODUCT_COLUMNS = [
@@ -32,7 +32,6 @@ const PRODUCT_COLUMNS = [
 const LIST_COLUMNS = [
   { key: "starts", label: "Starts on", sortable: true },
   { key: "products", label: "Products", align: /** @type {const} */ ("end") },
-  { key: "changed", label: "Changed", align: /** @type {const} */ ("end") },
   { key: "by", label: "Published by" },
   { key: "on", label: "Published on" },
 ];
@@ -52,13 +51,13 @@ const publishedOn = (iso) =>
 
 /**
  * Prices of one hub (M2): the list in use, lists waiting for their date, and past lists. Search and
- * category filter the table in the browser; the tab is in the URL.
- * @param {{ hubName: string, validFrom: string | null, items: PriceItem[], lists: PriceListRow[] | null,
- *   categories: import("@/lib/catalog.js").CategoryRow[], mayList?: boolean }} props `validFrom` is null when the hub
- *   has no list yet; `lists` is null while the list of lists is not available (real mode) or the role may not read
- *   it (`mayList` false: the catalog editor).
+ * category filter the table in the browser; the tab is in the URL. Each list opens at `/prices/{id}`.
+ * @param {{ hubName: string, validFrom: string | null, currentId?: string | null, items: PriceItem[],
+ *   lists: PriceListRow[] | null, categories: import("@/lib/catalog.js").CategoryRow[] }} props
+ *   `validFrom` is null when the hub has no list yet; `lists` is null when the role may not read the lists
+ *   (the catalog editor), and so is `currentId`.
  */
-export function PricesView({ hubName, validFrom, items, lists, categories, mayList = true }) {
+export function PricesView({ hubName, validFrom, currentId = null, items, lists, categories }) {
   const [tab, setTab] = useQueryState("tab", parseAsString.withDefault("current"));
   const [q, setQ] = useQueryState("q", parseAsString.withDefault(""));
   const [category, setCategory] = useQueryState("category", parseAsString.withDefault(""));
@@ -87,22 +86,17 @@ export function PricesView({ hubName, validFrom, items, lists, categories, mayLi
   const listRows = (of) =>
     of.map((l) => ({
       id: l.id,
-      starts: { text: formatDay(l.valid_from, true), sort: l.valid_from },
+      starts: { text: formatDay(l.valid_from, true), sort: l.valid_from, href: `/prices/${l.id}` },
       products: l.items_count,
-      changed: l.changed_count,
-      by: l.published_by,
-      on: publishedOn(l.published_at),
+      by: l.published_by?.name ?? "—",
+      on: publishedOn(l.created_at),
     }));
 
   const notListed = (/** @type {string} */ what) => (
     <div className="rounded-md border border-line">
       <EmptyState
-        title={mayList ? "Not available yet" : "For hub managers and admins"}
-        body={
-          mayList
-            ? `${what} need an endpoint that lists a hub’s price lists, which has not shipped. The list in use is under Current.`
-            : `${what} are shown to the hub manager and admins. The list in use is under Current.`
-        }
+        title="For hub managers and admins"
+        body={`${what} are shown to the hub manager and admins. The list in use is under Current.`}
       />
     </div>
   );
@@ -131,7 +125,12 @@ export function PricesView({ hubName, validFrom, items, lists, categories, mayLi
               : "No price list yet · publish the first one to price the catalog"}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {currentId && (
+            <LinkButton href={`/prices/${currentId}`} variant="quiet">
+              Open this list
+            </LinkButton>
+          )}
           <Button onPress={download} isDisabled={!validFrom}>
             <DownloadIcon />
             Download CSV
@@ -183,7 +182,7 @@ export function PricesView({ hubName, validFrom, items, lists, categories, mayLi
               columns={LIST_COLUMNS}
               rows={listRows(history)}
               defaultSort={{ key: "starts", dir: "desc" }}
-              labels={{ empty: "No earlier lists yet." }}
+              labels={{ empty: "No lists in the last 30 days." }}
             />
           )
         ) : validFrom === null ? (

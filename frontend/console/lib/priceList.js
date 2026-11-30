@@ -264,11 +264,6 @@ export function formatPct(p) {
  * @param {{ product_id: string, name: string, step: { qty: number, unit: string }, price_paise: number, mrp_paise: number | null }[]} items
  */
 export function toCsv(items) {
-  /** @param {number} paise */
-  const rupees = (paise) =>
-    paise % 100 === 0
-      ? String(paise / 100)
-      : `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, "0")}`;
   /** @param {string} s */
   const quote = (s) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const head = "product_id,name,step,price,mrp";
@@ -277,9 +272,40 @@ export function toCsv(items) {
       i.product_id,
       quote(i.name),
       `${i.step.qty} ${i.step.unit}`,
-      rupees(i.price_paise),
-      i.mrp_paise == null ? "" : rupees(i.mrp_paise),
+      paiseToRupees(i.price_paise),
+      i.mrp_paise == null ? "" : paiseToRupees(i.mrp_paise),
     ].join(","),
   );
   return `${[head, ...body].join("\n")}\n`;
+}
+
+/** Integer paise as rupees text without floats: 11000 is "110", 11050 is "110.50". @param {number} paise */
+export function paiseToRupees(paise) {
+  return paise % 100 === 0
+    ? String(paise / 100)
+    : `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, "0")}`;
+}
+
+/**
+ * Reads the price and MRP a person typed for each line of a list being edited (M2 §3.3 PUT). The API
+ * checks again; this shows what to fix first. A blank MRP means none. Returns the body items when
+ * every line is fine, else the problems by product id.
+ * @param {{ product_id: string, price: string, mrp: string }[]} lines
+ * @returns {{ items: { product_id: string, price_paise: number, mrp_paise: number | null }[], problems: Record<string, { price?: string, mrp?: string }> }}
+ */
+export function readEdits(lines) {
+  /** @type {Record<string, { price?: string, mrp?: string }>} */
+  const problems = {};
+  const items = lines.flatMap((l) => {
+    const price = rupeesToPaise(l.price);
+    const mrp = l.mrp.trim() === "" ? null : rupeesToPaise(l.mrp);
+    if (price === null || price < 1) problems[l.product_id] = { price: "Enter a price above ₹0" };
+    else if (l.mrp.trim() !== "" && (mrp === null || mrp < 1))
+      problems[l.product_id] = { mrp: "Enter the MRP in rupees, or leave it empty" };
+    else if (mrp !== null && price > mrp)
+      problems[l.product_id] = { price: "The price cannot be above the MRP" };
+    else return [{ product_id: l.product_id, price_paise: price, mrp_paise: mrp }];
+    return [];
+  });
+  return { items, problems };
 }
