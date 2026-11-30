@@ -1,6 +1,7 @@
 import { apiGet } from "@/lib/api.js";
 import { getRole } from "@/lib/auth.js";
 import { currentHub } from "@/lib/hub.js";
+import { istDate } from "@/lib/payout-weeks.js";
 import { DrivesView } from "./DrivesView.jsx";
 
 export const metadata = { title: "Drives and NGOs" };
@@ -34,6 +35,7 @@ export default async function Page() {
     apiGet("/v1/ngos", { searchParams: { hub_id: role === "admin" ? undefined : hub.id } }),
     role === "admin" ? otherLabels() : Promise.resolve({}),
   ]);
+  const today = istDate(Date.now()); // after the cookies are read, as cacheComponents requires
   return (
     <DrivesView
       drives={[...drives.items, ...ended.items, ...cancelled.items]}
@@ -42,6 +44,7 @@ export default async function Page() {
       ngos={ngos.items}
       role={role}
       hubId={hub.id}
+      today={today}
     />
   );
 }

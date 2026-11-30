@@ -6,7 +6,8 @@ import { useRef, useState, useTransition } from "react";
 import { PageHeader, Panel } from "@/components/PageHeader.jsx";
 import { Toasts } from "@/components/Toasts.jsx";
 import { addNgo, createDrive } from "./actions.js";
-import { NgoEditSheet, RateSheet } from "./EditSheets.jsx";
+import { DriveEditSheet, NgoEditSheet, RateSheet } from "./EditSheets.jsx";
+import { canEditDrive } from "./edit.js";
 
 /**
  * GET /v1/drives, GET /v1/point-rates and GET /v1/ngos (M9 sections 3.4 and 3.5).
@@ -91,15 +92,15 @@ const itemsText = (d) =>
 
 /**
  * What a table link opens for editing: `#edit-<kind>-<id>`, so the name is a real link that works from the keyboard.
- * @param {"rate" | "ngo"} kind @param {string} id
+ * @param {"drive" | "rate" | "ngo"} kind @param {string} id
  */
 const editLink = (kind, id) => `#edit-${kind}-${id}`;
 
 /**
  * @param {{ drives: Drive[], rates: PointRate[], labels: Record<string, { hi: string, mr: string }>, ngos: Ngo[],
- *   role: string | null, hubId: string }} props
+ *   role: string | null, hubId: string, today: string }} props
  */
-export function DrivesView({ drives, rates, labels, ngos, role, hubId }) {
+export function DrivesView({ drives, rates, labels, ngos, role, hubId, today }) {
   const [driveOpen, setDriveOpen] = useState(false);
   const [ngoOpen, setNgoOpen] = useState(false);
   const [editing, setEditing] = useState(/** @type {{ kind: string, id: string } | null} */ (null));
@@ -150,6 +151,7 @@ export function DrivesView({ drives, rates, labels, ngos, role, hubId }) {
                   text: d.name,
                   sub: d.description,
                   strong: true,
+                  href: canEditDrive(role, d) ? editLink("drive", d.id) : undefined,
                 },
                 dates: range(d.starts_on, d.ends_on),
                 mult: times(d.multiplier),
@@ -222,8 +224,19 @@ export function DrivesView({ drives, rates, labels, ngos, role, hubId }) {
       <NgoSheet open={ngoOpen} onOpenChange={setNgoOpen} hubId={hubId} />
       {(() => {
         const close = () => setEditing(null);
+        const drive = editing?.kind === "drive" ? drives.find((d) => d.id === editing.id) : null;
         const rate = editing?.kind === "rate" ? rates.find((r) => r.code === editing.id) : null;
         const ngo = editing?.kind === "ngo" ? ngos.find((n) => n.id === editing.id) : null;
+        if (drive)
+          return (
+            <DriveEditSheet
+              key={drive.id}
+              drive={drive}
+              ngos={ngos}
+              today={today}
+              onClose={close}
+            />
+          );
         if (rate)
           return (
             <RateSheet
