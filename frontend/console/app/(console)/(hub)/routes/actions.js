@@ -57,14 +57,15 @@ const MESSAGES = {
  * solves in the background, so the page polls the plan.
  * @param {string} idempotencyKey one per click
  * @param {string} date IST date, today or tomorrow
+ * @param {"box" | "tiffin"} kind the day's boxes, or its lunch tiffins (§3.7)
  * @returns {Promise<Result>}
  */
-export async function solvePlan(idempotencyKey, date) {
+export async function solvePlan(idempotencyKey, date, kind) {
   const hub = await currentHub();
   try {
     await apiPost(
       `/v1/hubs/${encodeURIComponent(hub.id)}/route-plans`,
-      { date, kind: "box" },
+      { date, kind },
       { idempotencyKey },
     );
     refresh();
