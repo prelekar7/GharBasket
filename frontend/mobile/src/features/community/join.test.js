@@ -45,4 +45,13 @@ describe("the invite in the onboarding draft", () => {
     useOnboardingDraft.getState().reset();
     expect(useOnboardingDraft.getState().inviteSlug).toBeNull();
   });
+
+  it("keeps the referral code for the last step and clears it with the draft", () => {
+    useOnboardingDraft.getState().update({ referralCode: "K7Q2XD" });
+    expect(JSON.parse(localStorage.getItem("gb-onboarding") ?? "{}").state.referralCode).toBe(
+      "K7Q2XD",
+    );
+    useOnboardingDraft.getState().reset();
+    expect(useOnboardingDraft.getState().referralCode).toBeNull();
+  });
 });

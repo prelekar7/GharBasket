@@ -797,6 +797,53 @@
       "cta": "See my first week"
     }
   },
+  "referral": {
+    "title": "Invite neighbours",
+    "lead": "Share your code. When a neighbour’s first box is delivered, you get {referrer} Kindness points and they get {referee}.",
+    "yourCode": "Your referral code",
+    "copyCode": "Copy code",
+    "codeCopied": "Code copied",
+    "cap": "Up to {n} rewarded invites a month.",
+    "shareReward": "When a neighbour’s first box is delivered, you get {referrer} Kindness points and they get {referee}.",
+    "stat": {
+      "joined": "Joined",
+      "converted": "First box delivered",
+      "points": "Points earned"
+    },
+    "empty": "No one has joined with your code yet.",
+    "status": {
+      "joined": "Waiting",
+      "converted": "Rewarded",
+      "void": "Expired"
+    },
+    "row": {
+      "joined": "Joined on {date}. Waiting for their first box.",
+      "converted": "First box delivered on {date}",
+      "void": "Joined on {date}. No first box, so no reward.",
+      "points": "You earned {points} Kindness points",
+      "capped": "Monthly limit reached, so no points this time"
+    },
+    "by": {
+      "joined": "You joined with a neighbour’s code. You get {points} Kindness points when your first box is delivered.",
+      "converted": "You earned {points} Kindness points with a neighbour’s code.",
+      "void": "The code you used did not lead to a reward."
+    },
+    "have": "Have a referral code?",
+    "haveBody": "A neighbour’s code gives you {points} Kindness points after your first delivered box.",
+    "codeLabel": "Referral code",
+    "codeInvalid": "Use letters and numbers only, 4 to 16 characters.",
+    "apply": "Apply code",
+    "applying": "Applying your neighbour’s code…",
+    "applied": "Code applied. You get {points} Kindness points after your first delivered box.",
+    "error": {
+      "unknown": "We couldn’t find that code. Check it with your neighbour.",
+      "self": "That is your own code, or one from your home. Ask a neighbour for theirs.",
+      "already": "You have already used a referral code.",
+      "closed": "A code can be used in your first 14 days, before your first box is delivered. That time has passed.",
+      "household": "Finish setting up your home first, then add the code.",
+      "generic": "Couldn’t apply the code. Please try again."
+    }
+  },
   "orders": {
     "today": "Today, {day}",
     "title": "Orders",

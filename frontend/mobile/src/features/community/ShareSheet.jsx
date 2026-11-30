@@ -2,17 +2,20 @@ import { Button, Sheet, toast } from "@gharbasket/ui";
 import { CopyIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import { inviteLink, whatsappShare } from "./invite.js";
+import { useReferrals } from "./referrals.js";
 
 /**
- * Invite neighbours: the message they'll get, then WhatsApp or Copy link (design Core-S3). No reward
- * line: this link (`/s/<slug>`) carries no referral code, so a neighbour who joins from it is not
- * credited (M9 §3.3; the referral link from GET /v1/referrals can bring it back).
+ * Invite neighbours: the message they'll get, then WhatsApp or Copy link (design Core-S3). The link
+ * (`/s/<slug>?ref=<my code>`) carries my referral code from GET /v1/referrals, so a neighbour who
+ * joins from it is credited and I am too (M9 §3.3), and a line under the preview says what both
+ * earn. Until the code is known the link has no code (still a working invite).
  * `message` replaces the invite text, e.g. with this month's impact (HcImpact); the link stays.
  * @param {{ open: boolean, onClose: () => void, society: Pick<import("./queries.js").Society, "id" | "slug" | "name" | "captain">, unlock?: import("./queries.js").Unlock | null, message?: (link: string) => string }} props
  */
 export function ShareSheet({ open, onClose, society: s, unlock, message: custom }) {
   const { t } = useTranslation();
-  const link = inviteLink(s.slug);
+  const referrals = useReferrals().data;
+  const link = inviteLink(s.slug, referrals?.code);
   const message = custom
     ? custom(link)
     : s.captain
@@ -70,6 +73,14 @@ export function ShareSheet({ open, onClose, society: s, unlock, message: custom 
         <p className="rounded-[16px_16px_16px_4px] bg-surface px-3.5 py-2.5 text-sm leading-5">
           {message}
         </p>
+        {referrals && (
+          <p className="text-xs leading-[18px] text-fg-secondary">
+            {t("referral.shareReward", {
+              referrer: referrals.rewards.referrer_points,
+              referee: referrals.rewards.referee_points,
+            })}
+          </p>
+        )}
       </div>
     </Sheet>
   );

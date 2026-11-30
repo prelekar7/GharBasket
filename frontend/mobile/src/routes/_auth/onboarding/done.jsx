@@ -1,11 +1,19 @@
 import { Button, MoneyText, Skeleton, StatusPill } from "@gharbasket/ui";
 import { ArrowRightIcon } from "@phosphor-icons/react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { OnboardingFrame } from "@/components/OnboardingFrame.jsx";
 import { useWallet } from "@/features/billing/queries.js";
 import { shareInvite } from "@/features/community/invite.js";
 import { useSociety } from "@/features/community/queries.js";
+import { ReferralClaim } from "@/features/community/ReferralsSection.jsx";
+import {
+  claimErrorKey,
+  isFinalClaimError,
+  useClaimReferral,
+  useReferrals,
+} from "@/features/community/referrals.js";
 import { useOnboardingDraft } from "@/features/onboarding/draft.js";
 import { shortDate, timeRange, weekdayName, weekdayOf } from "@/features/subscriptions/format.js";
 import { useCurrentCycle, usePreviewCycle } from "@/features/subscriptions/queries.js";
@@ -33,7 +41,12 @@ function DoneMark() {
   );
 }
 
-/** You're all set: first delivery, address, wallet, and an invite (design Hf15). */
+/**
+ * You're all set: first delivery, address, wallet, and an invite (design Hf15). The household exists
+ * by now, so this is where a neighbour's referral code from the invite link (`/join?ref=`) is
+ * claimed, once (M9 §3.3). A refused code is explained and the field below lets the person type
+ * another; with no code at all, "Have a referral code?" is offered while nobody has referred them.
+ */
 // @ts-expect-error route paths are untyped in JavaScript (router plugin disableTypes)
 export const Route = createFileRoute("/_auth/onboarding/done")({ component: Done });
 
@@ -41,7 +54,20 @@ function Done() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const lang = i18n.resolvedLanguage ?? "en-IN";
-  const { societyId, towerId, flat, reset } = useOnboardingDraft();
+  const { societyId, towerId, flat, reset, referralCode, update } = useOnboardingDraft();
+  const referrals = useReferrals();
+  const claim = useClaimReferral();
+  const claimed = useRef(false);
+  useEffect(() => {
+    if (!referralCode || claimed.current) return;
+    claimed.current = true;
+    claim.mutate(referralCode, {
+      // Dropped once answered for good; a lost connection keeps it for the field below.
+      onSettled: (_d, e) => {
+        if (!e || isFinalClaimError(e)) update({ referralCode: null });
+      },
+    });
+  }, [referralCode, claim, update]);
   const current = useCurrentCycle(lang);
   // A new household has no planned week until the weekly job runs (404 → null); the preview says
   // which day and slot the first box comes, so the summary never waits on a week that isn't there.
@@ -56,6 +82,7 @@ function Done() {
     shareInvite({
       societyId: societyId ?? "",
       slug: society?.slug,
+      code: referrals.data?.code,
       text: t("onboarding.done.shareText", { society: society?.name ?? "" }),
       copied: t("onboarding.done.copied"),
     });
@@ -145,6 +172,29 @@ function Done() {
             </Button>
           </div>
         </section>
+      )}
+      {claim.isPending && (
+        <p role="status" className="text-sm text-fg-secondary">
+          {t("referral.applying")}
+        </p>
+      )}
+      {claim.isSuccess ? (
+        <p role="status" className="rounded-md bg-surface p-4 text-sm leading-[22px]">
+          {t("referral.applied", { points: claim.data.referee_points })}
+        </p>
+      ) : claim.isError ? (
+        <>
+          <p role="alert" className="text-sm leading-[22px] text-danger">
+            {t(claimErrorKey(claim.error))}
+          </p>
+          {referrals.data && !referrals.data.referred_by && (
+            <ReferralClaim points={referrals.data.rewards.referee_points} />
+          )}
+        </>
+      ) : (
+        referrals.data &&
+        !referrals.data.referred_by &&
+        !claim.isPending && <ReferralClaim points={referrals.data.rewards.referee_points} />
       )}
     </OnboardingFrame>
   );

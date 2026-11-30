@@ -4,22 +4,41 @@
  * person usually signs in first and the role step does not keep `?next`.
  *
  * The society step looks the slug up with GET /v1/societies?slug= (M9 §3.1) and keeps only a result
- * with exactly that slug. Referral codes (`?ref=`, M9 §3.3) are not read yet.
+ * with exactly that slug. A referral code (`&ref=`, M9 §3.3) rides along in the draft too, and
+ * onboarding's last step claims it once the household exists.
  */
 
 /** A society slug as M9 makes them: lowercase words joined by single hyphens. */
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** A referral code as M9 makes them (6 characters of Crockford base32); a looser 4 to 16 letters and digits, since the API decides. */
+const CODE = /^[A-Z0-9]{4,16}$/;
+
 /**
- * `?s=` of /join: a valid slug (trimmed, lowercased, at most 80 characters) or nothing; anything
- * else is dropped, never trusted. Plain code, not zod: a route's search check is part of the entry
- * chunk (see lib/search.js).
+ * A referral code as typed or linked: trimmed, spaces inside dropped, upper case (the API matches
+ * in any case, M9 §3.3). Null when it cannot be one.
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+export function cleanReferralCode(value) {
+  const code = typeof value === "string" ? value.replace(/\s+/g, "").toUpperCase() : "";
+  return CODE.test(code) ? code : null;
+}
+
+/**
+ * `?s=` and `?ref=` of /join: a valid slug (trimmed, lowercased, at most 80 characters) or nothing; anything
+ * else is dropped, never trusted; so is a `ref` that cannot be a code. Plain code, not zod: a
+ * route's search check is part of the entry chunk (see lib/search.js).
  * @param {Record<string, unknown>} search
- * @returns {{ s?: string }}
+ * @returns {{ s?: string, ref?: string }}
  */
 export function joinSearch(search) {
   const s = typeof search.s === "string" ? search.s.trim().toLowerCase() : "";
-  return s.length <= 80 && SLUG.test(s) ? { s } : {};
+  const ref = cleanReferralCode(search.ref);
+  return {
+    ...(s.length <= 80 && SLUG.test(s) ? { s } : {}),
+    ...(ref ? { ref } : {}),
+  };
 }
 
 /**
