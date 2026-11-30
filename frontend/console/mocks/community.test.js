@@ -284,6 +284,41 @@ describe("changing point rates, NGOs and drives", () => {
     assert.equal((await patch({ kind: "zoo" }, body.version)).status, 422);
   });
 
+  test("drive names are read per language and changed in all three at once; a description can be cleared to null", async () => {
+    const list = async (/** @type {string} */ lang) =>
+      (
+        await (
+          await call("GET", "drives", { ...ADMIN, headers: { "accept-language": lang } })
+        ).json()
+      ).items;
+    const find = (/** @type {any[]} */ items) => items.find((d) => d.code === "diwali-2026");
+    const [en, hi, mr] = [find(await list("en")), find(await list("hi")), find(await list("mr"))];
+    assert.deepEqual(
+      [en.name, hi.name, mr.name],
+      ["Diwali drive", "दिवाली अभियान", "दिवाळी मोहीम"],
+    );
+    const patch = (/** @type {any} */ drive, /** @type {object} */ body) =>
+      call("PATCH", `admin/drives/${drive.id}`, {
+        ...ADMIN,
+        body,
+        headers: { "if-match": `"${drive.version}"`, "accept-language": "mr" },
+      });
+    assert.equal((await patch(en, { name: { en: "Diwali drive", hi: "x" } })).status, 422);
+    assert.equal((await patch(en, { description: { en: "only English" } })).status, 422);
+    const renamed = await (
+      await patch(en, { name: { en: "Festival drive", hi: "उत्सव अभियान", mr: "सण मोहीम" } })
+    ).json();
+    assert.equal(renamed.name, "सण मोहीम", "the answer follows the request's language");
+    assert.equal(find(await list("hi")).name, "उत्सव अभियान");
+    assert.equal(find(await list("en")).name, "Festival drive");
+    const cleared = await (await patch(renamed, { description: null })).json();
+    assert.equal(cleared.description, null);
+    assert.equal(find(await list("hi")).description, null);
+    await patch(cleared, {
+      name: { en: "Diwali drive", hi: "दिवाली अभियान", mr: "दिवाळी मोहीम" },
+    }); // as seeded, for the next test
+  });
+
   test("a running drive can only be extended, a hub manager keeps to their hub, and cancelling is final", async () => {
     const { items } = await (await call("GET", "drives", ADMIN)).json();
     const diwali = items.find((/** @type {any} */ d) => d.code === "diwali-2026");

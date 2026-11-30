@@ -26,6 +26,11 @@ const ACCEPTS = [
   { value: "food", label: "Surplus food" },
   { value: "meals", label: "Donated meals" },
 ];
+const LANG_NAMES = /** @type {const} */ ([
+  ["en", "English"],
+  ["hi", "Hindi"],
+  ["mr", "Marathi"],
+]);
 const MULTIPLIERS = ["1", "1.5", "2", "2.5", "3"].map((v) => ({ value: v, label: `${v}×` }));
 
 /** A message under the form's fields when the API refused without naming one. @param {{ text?: string }} props */
@@ -220,8 +225,8 @@ export function NgoEditSheet({ ngo, onClose }) {
 
 /**
  * Change or cancel a drive. A running drive can only be extended; an upcoming one can move. Cancelling asks first and keeps
- * the multiplier for donations already scheduled. The name and description are not edited here: the API sends them in one
- * language, and a change would overwrite the others.
+ * the multiplier for donations already scheduled. The name and description are kept in three languages, so all three are shown
+ * and sent together.
  * @param {{ drive: Drive, ngos: Ngo[], today: string, onClose: () => void }} props
  */
 export function DriveEditSheet({ drive, ngos, today, onClose }) {
@@ -231,6 +236,8 @@ export function DriveEditSheet({ drive, ngos, today, onClose }) {
     multiplier: String(drive.multiplier),
     goal_items: drive.goal_items == null ? "" : String(drive.goal_items),
     ngo_id: drive.ngo?.id ?? "",
+    name: { ...drive.texts.name },
+    description: { en: "", hi: "", mr: "", ...drive.texts.description },
   });
   const [errors, setErrors] = useState(/** @type {Record<string, string>} */ ({}));
   const [confirm, setConfirm] = useState(false);
@@ -285,6 +292,31 @@ export function DriveEditSheet({ drive, ngos, today, onClose }) {
           />
         }
       >
+        {LANG_NAMES.map(([lang, label]) => (
+          <TextField
+            key={`name-${lang}`}
+            label={`Name in ${label}`}
+            value={form.name[lang]}
+            onChange={(v) => setForm((f) => ({ ...f, name: { ...f.name, [lang]: v } }))}
+            isInvalid={!!errors[`name_${lang}`]}
+            errorMessage={errors[`name_${lang}`]}
+          />
+        ))}
+        {LANG_NAMES.map(([lang, label]) => (
+          <TextField
+            key={`description-${lang}`}
+            label={`What it asks for, in ${label}`}
+            description={
+              lang === "en" ? "Optional. Leave all three empty for no description." : undefined
+            }
+            value={form.description[lang]}
+            onChange={(v) =>
+              setForm((f) => ({ ...f, description: { ...f.description, [lang]: v } }))
+            }
+            isInvalid={!!errors[`description_${lang}`]}
+            errorMessage={errors[`description_${lang}`]}
+          />
+        ))}
         <TextField
           label="Starts"
           type="date"
