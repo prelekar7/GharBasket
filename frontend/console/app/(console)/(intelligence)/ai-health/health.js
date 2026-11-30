@@ -9,7 +9,11 @@
  * @typedef {{ hub_id: string, data_source: Label, drift: boolean, drifted_days: number, scored_days: number,
  *   for_date: string | null, wape: number | null, backtest_wape: number | null }} HubDrift
  * @typedef {{ model_name: string, metrics: Metric[], drift: boolean, hubs: HubDrift[] }} Model
- * @typedef {{ generated_at: string, window_days: number, models: Model[],
+ * @typedef {{ last_success_at: string | null, last_failure_at: string | null, last_error: string | null }} RegistrySync
+ * @typedef {{ status: "up" | "down" | "not_configured", served: { model: string, version: string }[],
+ *   registry_sync: RegistrySync | null, checked_at: string }} MlService  M10 §3.10: the API's own probe of the ML
+ *   service's `GET /health/ai` (3 s limit, cached about a minute)
+ * @typedef {{ generated_at: string, window_days: number, ml_service: MlService, models: Model[],
  *   predictions: { kind: string, source: "ml" | "fallback", count: number }[] }} AiHealth
  */
 
@@ -149,5 +153,43 @@ export function hubWape(health, source, names) {
     labels: rows.map((h) => names[h.hub_id] ?? `Hub ${h.hub_id.slice(-4)}`),
     realised: rows.map((h) => Math.round((h.wape ?? 0) * 1000) / 10),
     backtest: rows.map((h) => Math.round((h.backtest_wape ?? 0) * 1000) / 10),
+  };
+}
+
+/** What the ML service card says for each status, in plain words (the runbook ml-service-down.md uses the same labels). */
+const ML_STATUS = {
+  up: {
+    tone: /** @type {const} */ ("primary"),
+    label: "Up",
+    note: "The ML service answered the last check. Models below are what it serves right now.",
+  },
+  down: {
+    tone: /** @type {const} */ ("danger"),
+    label: "Down",
+    note: "No answer within 3 seconds, a refused token or a failing service. Customers get the rule-based fallbacks until it is back. A sleeping free instance counts as down until it wakes (about a minute). See the ML service runbook.",
+  },
+  not_configured: {
+    tone: /** @type {const} */ ("neutral"),
+    label: "Not configured",
+    note: "This environment has no ML service address, so nothing was checked. Every answer comes from the rule-based fallbacks.",
+  },
+};
+
+/**
+ * The ML service card: the status as words, the models it serves, and when it last synced its registry. A failed sync
+ * is flagged only when it is newer than the last success (an old failure that was fixed is not news).
+ * @param {MlService} ml
+ */
+export function mlCard(ml) {
+  const sync = ml.registry_sync;
+  const failing =
+    sync?.last_failure_at != null &&
+    (sync.last_success_at == null || sync.last_failure_at > sync.last_success_at);
+  return {
+    ...ML_STATUS[ml.status],
+    status: ml.status,
+    checkedAt: ml.checked_at,
+    served: ml.served.map((m) => ({ name: modelLabel(m.model), version: m.version })),
+    sync: sync && { ...sync, failing },
   };
 }

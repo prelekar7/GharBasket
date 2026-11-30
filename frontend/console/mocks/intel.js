@@ -27,6 +27,21 @@ const metric = (metric, value, split, version, hub = null) => ({
 const AI_HEALTH = {
   generated_at: "2026-10-06T11:10:00+05:30",
   window_days: 7,
+  // M10 §3.10: the API's own check of the ML service (`GET /health/ai`). `served` is empty unless `up`.
+  ml_service: {
+    status: "up",
+    served: [
+      { model: "forecast_lightgbm", version: "v12" },
+      { model: "ranker_lightgbm", version: "v9" },
+      { model: "planner_ml", version: "v3" },
+    ],
+    registry_sync: {
+      last_success_at: "2026-10-06T10:55:00+05:30",
+      last_failure_at: null,
+      last_error: null,
+    },
+    checked_at: "2026-10-06T11:09:30+05:30",
+  },
   models: [
     {
       model_name: "forecast_lightgbm",

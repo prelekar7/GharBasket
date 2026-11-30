@@ -1,10 +1,11 @@
 "use client";
 
-import { EmptyState } from "@gharbasket/ui";
+import { Badge, EmptyState } from "@gharbasket/ui";
 import { ChartCard, DataTable, KpiTile } from "@gharbasket/ui/console";
 import { DataSourceControl } from "@/components/DataSourceControl.jsx";
-import { PageHeader } from "@/components/PageHeader.jsx";
-import { hubWape, modelRows, percentText, predictionSeries, tiles } from "./health.js";
+import { PageHeader, Panel } from "@/components/PageHeader.jsx";
+import { dayAndTime } from "@/lib/dates.js";
+import { hubWape, mlCard, modelRows, percentText, predictionSeries, tiles } from "./health.js";
 
 /** @typedef {import("@/lib/types.js").Column} Column */
 
@@ -24,6 +25,55 @@ const STATE = {
   fallback_up: { tone: "accent", label: "Fallback up this week" },
   degraded: { tone: "danger", label: "Degraded" },
 };
+
+/**
+ * The ML service card: is the service answering, which models it serves, and its registry sync. Shown whatever the
+ * data source, because a down service matters even when there are no numbers yet.
+ * @param {{ ml: import("./health.js").MlService }} props
+ */
+function MlServiceCard({ ml }) {
+  const card = mlCard(ml);
+  return (
+    <Panel
+      title="ML service"
+      label="ML service"
+      aside={
+        <span className="text-sm text-fg-secondary">Checked {dayAndTime(card.checkedAt)}</span>
+      }
+    >
+      <p className="flex flex-wrap items-center gap-2 text-sm leading-5 text-fg-secondary">
+        <Badge tone={card.tone}>{card.label}</Badge>
+        <span className="min-w-0 flex-1">{card.note}</span>
+      </p>
+      {card.status === "up" && (
+        <>
+          {card.served.length === 0 ? (
+            <p className="text-sm text-fg-secondary">It is not serving any model yet.</p>
+          ) : (
+            <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Models served">
+              {card.served.map((m) => (
+                <li key={m.name} className="text-sm">
+                  {m.name} <Badge tone="outline">{m.version}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+          {card.sync && (
+            <p className="text-sm leading-5 text-fg-secondary">
+              Model registry sync:{" "}
+              {card.sync.last_success_at
+                ? `last worked ${dayAndTime(card.sync.last_success_at)}`
+                : "has not worked yet"}
+              {card.sync.failing && card.sync.last_failure_at
+                ? `. Failed ${dayAndTime(card.sync.last_failure_at)}${card.sync.last_error ? `: ${card.sync.last_error}` : ""}. It keeps serving the models it already has.`
+                : "."}
+            </p>
+          )}
+        </>
+      )}
+    </Panel>
+  );
+}
 
 /** A change in points with a real minus sign. @param {number} v */
 const pts = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} pts`;
@@ -47,6 +97,8 @@ export function AIHealthView({ health, source, hub, hubNames }) {
         rule-based fallback instead. The AI never blocks an order: when it’s slow or down, the
         fallback answers.
       </PageHeader>
+
+      <MlServiceCard ml={health.ml_service} />
 
       {rows.length === 0 ? (
         <EmptyState
