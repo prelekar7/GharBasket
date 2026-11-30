@@ -5,6 +5,7 @@ import { FilterBar, KanbanBoard, KpiTile } from "@gharbasket/ui/console";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
 import { useEffect, useState, useTransition } from "react";
+import { LinkButton } from "@/components/LinkButton.jsx";
 import { plural } from "@/lib/format.js";
 import { dayLabel } from "@/lib/when.js";
 import { buildTasks, releaseTask } from "./actions.js";
@@ -181,6 +182,7 @@ export function PackingView({ date, days, summary, tasks: initial }) {
               onChange={(v) => setDate(v)}
             />
           </div>
+          <LinkButton href={`/packing/labels?date=${date}`}>Print bag labels</LinkButton>
           <Button variant="primary" onPress={build} isDisabled={busy}>
             Build bags now
           </Button>
