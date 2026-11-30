@@ -148,6 +148,15 @@ describe("offers and hand-offs", () => {
       "people_reached",
     ]);
   });
+
+  test("each hand-off carries one signed photo link per photo", async () => {
+    const res = await (await call("GET", "ngo-handoffs?month=2026-10")).json();
+    assert.ok(res.items.some((/** @type {{ photos: number }} */ h) => h.photos > 0));
+    for (const h of res.items) {
+      assert.equal(h.photo_urls.length, h.photos);
+      for (const p of h.photo_urls) assert.ok(p.url && p.expires_at);
+    }
+  });
 });
 
 describe("impact", () => {
