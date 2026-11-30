@@ -986,7 +986,14 @@
     "rejected": "Your application as {role} needs another look. The hub will call you about what to send again.",
     "docsCta": "Add your documents",
     "trainingCta": "Start training",
-    "inReview": "You applied as {role} on {date}. The hub is checking your documents. You can start training now."
+    "inReview": "You applied as {role} on {date}. The hub is checking your documents. You can start training now.",
+    "withdraw": "Withdraw my application",
+    "withdrawTitle": "Withdraw your {role} application?",
+    "withdrawBody": "The hub will stop reviewing it and your documents will be deleted after 30 days. You can apply again any time with a new application.",
+    "withdrawConfirm": "Yes, withdraw",
+    "withdrawCancel": "Keep my application",
+    "withdrawn": "Application withdrawn.",
+    "withdrawFailed": "We couldn’t withdraw it. Check your internet and try again."
   },
   "ghar": {
     "title": "Ghar Saathi",
@@ -2062,5 +2069,25 @@
     "notFoundBody": "The link may be old or mistyped.",
     "home": "Go to home",
     "loading": "Loading"
+  },
+  "break": {
+    "take": "Take a break",
+    "confirmTitle": "Take a break?",
+    "confirmBody": {
+      "kitchen": "You get no new tiffin offers until you resume. Offers you already have stay, and you can still decline them. Your role and your earnings stay as they are.",
+      "rider": "The hub will see you are on a break. Work already assigned to you stays, so tell your hub manager if you cannot do it. Your role and your earnings stay as they are.",
+      "packer": "The hub will see you are on a break. Work already assigned to you stays, so tell your hub manager if you cannot do it. Your role and your earnings stay as they are."
+    },
+    "confirm": "Yes, take a break",
+    "cancel": "Go back",
+    "paused": "You are on a break.",
+    "failed": "We couldn’t do that. Check your internet and try again.",
+    "bannerTitle": "You are on a break",
+    "bannerBody": {
+      "kitchen": "No new tiffin offers until you resume.",
+      "rider": "The hub knows you are not available.",
+      "packer": "The hub knows you are not available."
+    },
+    "resume": "Resume"
   }
 }

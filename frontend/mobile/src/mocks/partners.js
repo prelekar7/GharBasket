@@ -5,6 +5,7 @@
 import { HttpResponse, http } from "msw";
 import { caller, isNewUser, rolesFor, userFor } from "./handlers.js";
 import { HUB_ID } from "./packer.js";
+import { breakHandlers } from "./partnerBreak.js";
 import { mockPdfUrl } from "./pdf.js";
 import { uid } from "./subscriptions.js";
 import { progressOf, REQUIRED, SEED_PARTNERS } from "./trainingModules.js";
@@ -535,6 +536,8 @@ function earningsWeek(/** @type {Request} */ request) {
 }
 
 export const partnerHandlers = [
+  ...breakHandlers,
+
   // GET /v1/earnings?week= (M8 §3.6). The plain GET /v1/earnings (this week) is answered here for a
   // rider; the captain and kitchen mocks still answer their own until those screens share this one.
   http.get("*/v1/earnings", ({ request }) =>
