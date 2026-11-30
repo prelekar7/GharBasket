@@ -18,6 +18,7 @@ import { CheckIcon } from "@/components/icons.jsx";
 import { LinkButton } from "@/components/LinkButton.jsx";
 import { formatDay, KINDS, shortName, stepLabel, TAGS, UNITS } from "@/lib/catalog.js";
 import { saveProduct } from "./actions.js";
+import { HistorySheet } from "./HistorySheet.jsx";
 
 /** @typedef {import("@/lib/catalog.js").ProductRecord} ProductRecord */
 /** @typedef {import("./actions.js").ProductInput} ProductInput */
@@ -200,6 +201,7 @@ export function ProductEditView({ product, categories, hubName }) {
           </p>
         </div>
         <div className="flex gap-2">
+          {saved && <HistorySheet productId={saved.id} productName={saved.names.en} />}
           <LinkButton href="/catalog" variant="quiet">
             Cancel
           </LinkButton>

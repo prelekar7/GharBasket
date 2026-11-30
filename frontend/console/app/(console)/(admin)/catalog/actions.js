@@ -1,6 +1,6 @@
 "use server";
 
-import { ApiProblem, apiPatch, apiPost } from "@/lib/api.js";
+import { ApiProblem, apiGet, apiPatch, apiPost } from "@/lib/api.js";
 import { describeProblem } from "@/lib/catalog.js";
 
 /**
@@ -33,5 +33,27 @@ export async function saveProduct(id, input, idempotencyKey) {
   } catch (error) {
     if (!(error instanceof ApiProblem)) throw error;
     return { ok: false, ...describeProblem(error, MESSAGES) };
+  }
+}
+
+/**
+ * Who changed a product and what, newest first (M2 §3.3: GET /v1/admin/products/{id}/history, read from
+ * the audit log, at most 100 entries). The History drawer asks for it when it opens.
+ * @param {string} id
+ * @returns {Promise<{ ok: true, items: import("@/lib/history.js").HistoryEntry[] } | { ok: false, message: string }>}
+ */
+export async function loadProductHistory(id) {
+  try {
+    const { items } = await apiGet(`/v1/admin/products/${encodeURIComponent(id)}/history`);
+    return { ok: true, items };
+  } catch (error) {
+    if (!(error instanceof ApiProblem)) throw error;
+    return {
+      ok: false,
+      message: describeProblem(error, {
+        "auth.forbidden": "Only an admin or a hub manager can read the history.",
+        "catalog.product_not_found": "This product no longer exists.",
+      }).message,
+    };
   }
 }
