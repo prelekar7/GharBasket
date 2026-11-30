@@ -1,7 +1,7 @@
 // The vendor mocks answer with the real M6 §3.1 shapes and rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { vendorsHandlers } from "./vendors.js";
 
@@ -79,9 +79,11 @@ test("a vendor is created with a key, a name that is unique, and one default", a
   assert.equal(taken.status, 409);
   assert.equal(taken.body.code, "hub_ops.vendor_name_taken");
 
-  const noKey = await call("POST", LIST, { body });
+  const noKey = await invalidOnPurpose(() => call("POST", LIST, { body }));
   assert.equal(noKey.body.code, "request.idempotency_key_required");
-  const bad = await create({ name: "K", kind: "shop", phone: "98" }, "k-vendor-3");
+  const bad = await invalidOnPurpose(() =>
+    create({ name: "K", kind: "shop", phone: "98" }, "k-vendor-3"),
+  );
   assert.equal(bad.status, 422);
   assert.deepEqual(
     bad.body.errors.map((/** @type {{ loc: string[] }} */ e) => e.loc.at(-1)).sort(),
@@ -94,7 +96,10 @@ test("a PATCH needs If-Match, deactivating clears the default, and nothing chang
   const def = list.items.find((/** @type {{ is_default: boolean }} */ v) => v.is_default);
   const path = `/v1/vendors/${def.id}`;
 
-  assert.equal((await call("PATCH", path, { body: { notes: "x" } })).status, 428);
+  assert.equal(
+    (await invalidOnPurpose(() => call("PATCH", path, { body: { notes: "x" } }))).status,
+    428,
+  );
   const stale = await call("PATCH", path, {
     body: { notes: "x" },
     headers: { "if-match": '"99"' },
@@ -124,8 +129,12 @@ test("a PATCH needs If-Match, deactivating clears the default, and nothing chang
   });
   assert.equal(nulled.status, 422);
   assert.equal(
-    (await call("PATCH", "/v1/vendors/nope", { body: {}, headers: { "if-match": '"1"' } })).body
-      .code,
+    (
+      await call("PATCH", "/v1/vendors/0199ffff-0000-7000-8000-000000000000", {
+        body: {},
+        headers: { "if-match": '"1"' },
+      })
+    ).body.code,
     "hub_ops.vendor_not_found",
   );
 });

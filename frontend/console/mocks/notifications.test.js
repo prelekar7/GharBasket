@@ -1,7 +1,7 @@
 // The notification mocks answer with the real M11 §3.2 shapes and rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { notificationsHandlers } from "./notifications.js";
 import { mockUuid } from "./util.js";
 
@@ -152,7 +152,8 @@ test("an unusable template is 422 notifications.template_invalid with every reas
     ["body", "texts", 2, "title"],
   );
   assert.equal(
-    (await call("PUT", TEMPLATES, { body: { kind: "orders.locked" } })).body.code,
+    (await invalidOnPurpose(() => call("PUT", TEMPLATES, { body: { kind: "orders.locked" } }))).body
+      .code,
     "request.invalid",
   );
 });
@@ -246,10 +247,14 @@ test("the delivery log is by user_id with LogEntry fields, paged by cursor", asy
 });
 
 test("the delivery log refuses what the real one refuses", async () => {
-  const noUser = await call("GET", "/v1/admin/notifications");
+  const noUser = await invalidOnPurpose(() => call("GET", "/v1/admin/notifications"));
   assert.equal(noUser.status, 422);
   assert.deepEqual(noUser.body.errors[0].loc, ["query", "user_id"]);
-  assert.equal((await call("GET", "/v1/admin/notifications?user_id=9800001001")).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => call("GET", "/v1/admin/notifications?user_id=9800001001")))
+      .status,
+    422,
+  );
   assert.equal(
     (await call("GET", `/v1/admin/notifications?user_id=${PRIYA}&cursor=zz`)).body.code,
     "request.invalid_cursor",

@@ -2,7 +2,7 @@
 // catalog.menu_* refusals.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { tiffinHandlers } from "./tiffin.js";
 
@@ -64,12 +64,12 @@ test("the list has every status, waiting first, in the TiffinMenuReview shape", 
 
 test("approve, send back with a note, and reopen follow the refusals of M2 §3.4", async () => {
   const [first, second] = await waiting();
-  const approved = await call("POST", `/v1/tiffin-menus/${first.id}/approve`, { body: {} });
+  const approved = await call("POST", `/v1/tiffin-menus/${first.id}/approve`);
   assert.equal(approved.body.status, "approved");
   assert.equal(approved.body.version, first.version + 1);
   assert.equal(approved.body.decided_by.name, "Vikram Desai");
   // an approved menu again: 200, unchanged
-  const again = await call("POST", `/v1/tiffin-menus/${first.id}/approve`, { body: {} });
+  const again = await call("POST", `/v1/tiffin-menus/${first.id}/approve`);
   assert.deepEqual([again.status, again.body.version], [200, approved.body.version]);
   assert.equal(
     (await call("POST", `/v1/tiffin-menus/${first.id}/send-back`, { body: { note: "x" } })).body
@@ -85,21 +85,18 @@ test("approve, send back with a note, and reopen follow the refusals of M2 §3.4
     body: { note: "Less oil" },
   });
   assert.deepEqual([back.body.status, back.body.note], ["sent_back", "Less oil"]);
-  const reopened = await call("POST", `/v1/tiffin-menus/${second.id}/reopen`, { body: {} });
+  const reopened = await call("POST", `/v1/tiffin-menus/${second.id}/reopen`);
   assert.deepEqual(
     [reopened.body.status, reopened.body.note, reopened.body.decided_by],
     ["submitted", null, null],
   );
   assert.equal(
-    (await call("POST", `/v1/tiffin-menus/${second.id}/reopen`, { body: {} })).body.code,
+    (await call("POST", `/v1/tiffin-menus/${second.id}/reopen`)).body.code,
     "catalog.menu_not_decided",
   );
   const missing = await call(
     "POST",
     "/v1/tiffin-menus/0199a000-0000-7000-8000-0000000000ff/approve",
-    {
-      body: {},
-    },
   );
   assert.deepEqual([missing.status, missing.body.code], [404, "catalog.menu_not_found"]);
 });

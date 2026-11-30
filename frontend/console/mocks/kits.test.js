@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { getResponse } from "msw";
 import { catalogHandlers } from "./catalog.js";
+import { getResponse } from "./contract.js";
 import { kitsHandlers, lineQty } from "./kits.js";
 import { recipeStore } from "./recipes.js";
 import { mockUuid } from "./util.js";

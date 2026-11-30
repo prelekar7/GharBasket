@@ -1,7 +1,7 @@
 // The console's packing mocks answer with the real M6 §3.2 shapes (PackingTaskOut, PackingSummary, BuildOut).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { addDays, mockToday } from "./hubops.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { packingHandlers } from "./packing.js";
@@ -59,7 +59,10 @@ test("the queue is a cursor page of PackingTaskOut, by seq, and filters by statu
   const society = first.body.items[0].society.id;
   const own = await call("GET", `${HUB}/packing-tasks?society_id=${society}&limit=200`);
   assert.ok(own.body.items.every((/** @type {any} */ t) => t.society.id === society));
-  assert.equal((await call("GET", `${HUB}/packing-tasks?status=done`)).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => call("GET", `${HUB}/packing-tasks?status=done`))).status,
+    422,
+  );
   assert.equal(
     (await call("GET", `${HUB}/packing-tasks?date=${addDays(today, 3)}`)).body.code,
     "hub_ops.date_out_of_range",
@@ -108,7 +111,10 @@ test("building adds the late orders once, for a hub manager, with a key and a va
       .code,
     "hub_ops.date_out_of_range",
   );
-  assert.equal((await call("POST", `${HUB}/packing-tasks/build`, { body: {} })).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => call("POST", `${HUB}/packing-tasks/build`, { body: {} }))).status,
+    422,
+  );
   assert.equal(
     (
       await call("POST", `${HUB}/packing-tasks/build`, {
@@ -118,12 +124,14 @@ test("building adds the late orders once, for a hub manager, with a key and a va
     ).status,
     403,
   );
-  const noKey = await getResponse(
-    packingHandlers,
-    new Request(`http://mock.gharbasket.local${HUB}/packing-tasks/build`, {
-      method: "POST",
-      body: JSON.stringify({ date: today }),
-    }),
+  const noKey = await invalidOnPurpose(() =>
+    getResponse(
+      packingHandlers,
+      new Request(`http://mock.gharbasket.local${HUB}/packing-tasks/build`, {
+        method: "POST",
+        body: JSON.stringify({ date: today }),
+      }),
+    ),
   );
   assert.ok(noKey);
   assert.equal((await noKey.json()).code, "request.idempotency_key_required");
@@ -162,7 +170,8 @@ test("release frees a started task and refuses queued and packed ones", async ()
     "hub_ops.task_packed",
   );
   assert.equal(
-    (await call("POST", "/v1/packing-tasks/nope/release")).body.code,
+    (await call("POST", "/v1/packing-tasks/0199ffff-0000-7000-8000-000000000000/release")).body
+      .code,
     "hub_ops.task_not_found",
   );
   assert.equal((await call("GET", `/v1/packing-tasks/${started.id}`)).body.id, started.id);

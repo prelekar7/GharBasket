@@ -1,7 +1,7 @@
 // The receiving mocks answer with the frozen M6 §3.4 shapes and rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { mockToday } from "./hubops.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { inventoryState, usableStock } from "./inventory.js";
@@ -66,7 +66,7 @@ test("this morning's two receipts are in, newest first, and the PO is partly rec
   assert.equal(line.amount_paise, Math.floor(line.accepted_qty * line.unit_cost_paise + 0.5));
   assert.equal((await call("GET", `/v1/goods-receipts/${coriander.id}`)).body.id, coriander.id);
   assert.equal(
-    (await call("GET", "/v1/goods-receipts/nope")).body.code,
+    (await call("GET", "/v1/goods-receipts/0199ffff-0000-7000-8000-000000000000")).body.code,
     "hub_ops.receipt_not_found",
   );
 });
@@ -123,8 +123,11 @@ test("a receipt is checked against the rules of §3.4", async () => {
   });
   assert.equal(future.body.reason, "received_at");
   assert.equal(
-    (await call("POST", `${HUB}/goods-receipts`, { body: { purchase_order_id: po.id, lines: [] } }))
-      .status,
+    (
+      await invalidOnPurpose(() =>
+        call("POST", `${HUB}/goods-receipts`, { body: { purchase_order_id: po.id, lines: [] } }),
+      )
+    ).status,
     422,
   );
   assert.equal(

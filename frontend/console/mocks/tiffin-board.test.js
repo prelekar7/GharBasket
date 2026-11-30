@@ -1,7 +1,7 @@
 // The tiffin board mocks follow M8 §3.4: the board's shape, a round, and manual assignment with its refusals.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { PARTNER_ID } from "./partner-ids.js";
 import { tiffinBoardHandlers } from "./tiffin-board.js";
@@ -49,17 +49,28 @@ test("the board has the day's meals, assignments and runs; staff roles only", as
     (await call("GET", `${HUB}/tiffin-board?date=${iso(1)}`, { role: "ngo_coordinator" })).status,
     403,
   );
-  assert.equal((await call("GET", `${HUB}/tiffin-board?date=soon`)).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => call("GET", `${HUB}/tiffin-board?date=soon`))).status,
+    422,
+  );
 });
 
 test("a round offers the waiting dinner tiffins and keeps the other reasons; the key is required and replays", async () => {
   const date = iso(2);
   assert.equal(
-    (await call("POST", `${HUB}/tiffin-assignments/run`, { body: { date }, key: null })).body.code,
+    (
+      await invalidOnPurpose(() =>
+        call("POST", `${HUB}/tiffin-assignments/run`, { body: { date }, key: null }),
+      )
+    ).body.code,
     "request.idempotency_key_required",
   );
   assert.equal(
-    (await call("POST", `${HUB}/tiffin-assignments/run`, { body: { date: "x" } })).status,
+    (
+      await invalidOnPurpose(() =>
+        call("POST", `${HUB}/tiffin-assignments/run`, { body: { date: "x" } }),
+      )
+    ).status,
     422,
   );
   const first = await call("POST", `${HUB}/tiffin-assignments/run`, {
@@ -97,8 +108,11 @@ test("manual assignment is accepted at once, flags over-capacity, and refuses wh
     "partners.kitchen_not_found",
   );
   assert.equal(
-    (await call("POST", url, { body: { date, order_ids: [], partner_id: PARTNER_ID.lata } }))
-      .status,
+    (
+      await invalidOnPurpose(() =>
+        call("POST", url, { body: { date, order_ids: [], partner_id: PARTNER_ID.lata } }),
+      )
+    ).status,
     422,
   );
   const ok = await call("POST", url, {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse } from "../mocks/contract.js";
 import { PARTNER_ID } from "../mocks/partner-ids.js";
 import { partnersHandlers } from "../mocks/partners.js";
 import { certificateRedirect } from "./income-certificate.js";

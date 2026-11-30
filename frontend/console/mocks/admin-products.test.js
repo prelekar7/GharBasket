@@ -2,7 +2,6 @@
 // ProductPatch bodies in, If-Match on a change. And what the product screen builds (product-form.js) is accepted.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import {
   changesOf,
   createBody,
@@ -10,6 +9,7 @@ import {
   toForm,
 } from "../app/(console)/(admin)/catalog/product-form.js";
 import { catalogHandlers } from "./catalog.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -83,7 +83,7 @@ test("GET /v1/categories is Categories: ids the product form sends as category_i
 test("PATCH needs If-Match (428), refuses a stale one (412) and never changes slug, kind or step", async () => {
   const p = await adminRead("methi");
   const path = `/v1/admin/products/${p.id}`;
-  const missing = await call("PATCH", path, { body: { active: false } });
+  const missing = await invalidOnPurpose(() => call("PATCH", path, { body: { active: false } }));
   assert.equal(missing.status, 428);
   assert.equal(missing.body.code, "request.precondition_required");
   const stale = await call("PATCH", path, { body: { active: false }, ifMatch: '"999"' });
@@ -99,10 +99,12 @@ test("PATCH needs If-Match (428), refuses a stale one (412) and never changes sl
 
 test("PATCH refuses the old console body: a category slug, spellings as strings, unknown fields", async () => {
   const p = await adminRead("dill");
-  const res = await call("PATCH", `/v1/admin/products/${p.id}`, {
-    body: { category: "leafy-greens", synonyms: ["shepu"] },
-    ifMatch: `"${p.version}"`,
-  });
+  const res = await invalidOnPurpose(() =>
+    call("PATCH", `/v1/admin/products/${p.id}`, {
+      body: { category: "leafy-greens", synonyms: ["shepu"] },
+      ifMatch: `"${p.version}"`,
+    }),
+  );
   assert.equal(res.status, 422);
   assert.equal(res.body.code, "request.invalid");
   const locs = res.body.errors.map((/** @type {{ loc: unknown[] }} */ e) => e.loc.join("."));
@@ -175,10 +177,12 @@ test("POST takes the product screen's ProductIn, and refuses `active`, a missing
   const again = await call("POST", "/v1/admin/products", { body, key: crypto.randomUUID() });
   assert.equal(again.body.code, "catalog.slug_taken");
   const { slug: _slug, ...noSlug } = body;
-  const refused = await call("POST", "/v1/admin/products", {
-    body: { ...noSlug, active: true },
-    key: crypto.randomUUID(),
-  });
+  const refused = await invalidOnPurpose(() =>
+    call("POST", "/v1/admin/products", {
+      body: { ...noSlug, active: true },
+      key: crypto.randomUUID(),
+    }),
+  );
   assert.equal(refused.status, 422);
   const locs = refused.body.errors.map((/** @type {{ loc: unknown[] }} */ e) => e.loc.join("."));
   assert.deepEqual(locs.sort(), ["body.active", "body.slug"]);

@@ -2,8 +2,8 @@
 // the publish follows the real rules and error codes.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { catalogHandlers } from "./catalog.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { festivalsHandlers } from "./festivals.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { plansHandlers } from "./plans.js";
@@ -66,7 +66,7 @@ test("GET /v1/prices is PriceListOut and joins to products by product_id", async
   const products = (await call("GET", "/v1/products?limit=100")).body.items;
   for (const i of body.items)
     assert.ok(products.some((/** @type {{ id: string }} */ p) => p.id === i.product_id));
-  assert.equal((await call("GET", "/v1/prices")).status, 422);
+  assert.equal((await invalidOnPurpose(() => call("GET", "/v1/prices"))).status, 422);
 });
 
 test("publishing a price list: PriceListCreated, and the real error codes", async () => {
@@ -77,11 +77,15 @@ test("publishing a price list: PriceListCreated, and the real error codes", asyn
   const items = [{ product_id: a.id, price_paise: 2600, mrp_paise: null }];
 
   assert.equal(
-    (await call("POST", `/v1/hubs/${KHARGHAR_HUB_ID}/price-lists`, { body: {} })).body.code,
+    (
+      await invalidOnPurpose(() =>
+        call("POST", `/v1/hubs/${KHARGHAR_HUB_ID}/price-lists`, { body: {} }),
+      )
+    ).body.code,
     "request.idempotency_key_required",
   );
   // `lines` was the old name: every request field is checked, so an extra one is a 422
-  const old = await publish({ valid_from: "2099-01-01", lines: items });
+  const old = await invalidOnPurpose(() => publish({ valid_from: "2099-01-01", lines: items }));
   assert.equal(old.status, 422);
   assert.equal(old.body.code, "request.invalid");
   assert.ok(old.body.errors.every((/** @type {{ loc: unknown[] }} */ e) => Array.isArray(e.loc)));

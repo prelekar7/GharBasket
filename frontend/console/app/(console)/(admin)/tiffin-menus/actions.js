@@ -13,7 +13,7 @@ import { apiPost } from "@/lib/api.js";
  */
 export async function approveDish(id) {
   return safely(async () => {
-    await apiPost(`/v1/tiffin-menus/${encodeURIComponent(id)}/approve`, {});
+    await apiPost(`/v1/tiffin-menus/${encodeURIComponent(id)}/approve`);
     revalidatePath("/tiffin-menus");
     return { id };
   });
@@ -39,7 +39,7 @@ export async function sendDishBack(id, note) {
  */
 export async function reopenDish(id) {
   return safely(async () => {
-    await apiPost(`/v1/tiffin-menus/${encodeURIComponent(id)}/reopen`, {});
+    await apiPost(`/v1/tiffin-menus/${encodeURIComponent(id)}/reopen`);
     revalidatePath("/tiffin-menus");
     return { id };
   });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse } from "../../../../mocks/contract.js";
 import { KHARGHAR_HUB_ID, TALOJA_HUB_ID } from "../../../../mocks/hubs.js";
 import { intelHandlers } from "../../../../mocks/intel.js";
 import {

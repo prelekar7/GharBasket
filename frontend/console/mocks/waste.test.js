@@ -1,7 +1,7 @@
 // The waste mocks answer with the frozen M6 §3.5 shapes and the cascade's rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { addDays, mockToday } from "./hubops.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { partnersHandlers } from "./partners.js";
@@ -62,7 +62,10 @@ test("today's logs are newest first with the spec's fields, and filter by day an
   const page = await call("GET", `${HUB}/waste-logs?limit=2`);
   assert.equal(page.body.items.length, 2);
   assert.equal(page.body.next_cursor, "2");
-  assert.equal((await call("GET", `${HUB}/waste-logs?cascade_to=compost`)).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => call("GET", `${HUB}/waste-logs?cascade_to=compost`))).status,
+    422,
+  );
 });
 
 test("a write-off goes to the bin; stock and quantity rules apply", async () => {
@@ -76,10 +79,16 @@ test("a write-off goes to the bin; stock and quantity rules apply", async () => 
     ["bin", 1.25, "Vikram Desai", null],
   );
 
-  const both = await call("POST", `${HUB}/waste-logs`, { body: { ...body, lot_id: "x" } });
+  const both = await invalidOnPurpose(() =>
+    call("POST", `${HUB}/waste-logs`, { body: { ...body, lot_id: "x" } }),
+  );
   assert.equal(both.status, 422);
   assert.equal(
-    (await call("POST", `${HUB}/waste-logs`, { body: { ...body, reason: "surplus" } })).status,
+    (
+      await invalidOnPurpose(() =>
+        call("POST", `${HUB}/waste-logs`, { body: { ...body, reason: "surplus" } }),
+      )
+    ).status,
     422,
   );
   assert.equal(
@@ -134,7 +143,11 @@ test("settling: a kitchen takes part, the rest goes to an NGO; an NGO decline go
   assert.equal(
     (
       await call("POST", path, {
-        body: { outcome: "taken", qty: 4, taken_by: { kind: "kitchen", partner_id: "nobody" } },
+        body: {
+          outcome: "taken",
+          qty: 4,
+          taken_by: { kind: "kitchen", partner_id: "0199ffff-0000-7000-8000-000000000000" },
+        },
       })
     ).body.code,
     "hub_ops.taker_invalid",
@@ -189,8 +202,11 @@ test("settling: a kitchen takes part, the rest goes to an NGO; an NGO decline go
     ["bin", 2],
   );
   assert.equal(
-    (await call("POST", "/v1/surplus-offers/nope/settle", { body: { outcome: "declined" } })).body
-      .code,
+    (
+      await call("POST", "/v1/surplus-offers/0199ffff-0000-7000-8000-000000000000/settle", {
+        body: { outcome: "declined" },
+      })
+    ).body.code,
     "hub_ops.offer_not_found",
   );
 

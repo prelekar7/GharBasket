@@ -1,8 +1,8 @@
 // Role grants and societies: the mocks answer with the real contract's fields and rules (M1, M9).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { adminHandlers } from "./admin.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { SOCIETY_ID } from "./ids.js";
 
@@ -32,7 +32,9 @@ const grant = (/** @type {unknown} */ body) =>
   call("POST", "/v1/admin/user-roles", { body, key: crypto.randomUUID() });
 
 test("granting a role takes phone_e164 and answers RoleGrantOut, which has no id", async () => {
-  const old = await grant({ user_id: "x", role: "admin", scope_type: null, scope_id: null });
+  const old = await invalidOnPurpose(() =>
+    grant({ user_id: "x", role: "admin", scope_type: null, scope_id: null }),
+  );
   assert.equal(old.status, 422);
   assert.deepEqual(
     old.body.errors.map((/** @type {{ loc: string[] }} */ e) => e.loc.at(-1)).sort(),
@@ -90,7 +92,8 @@ test("a role grant follows the real scope rules and error codes", async () => {
   ]);
   assert.equal((await grant({ phone_e164: "12345", role: "admin" })).body.code, "request.invalid");
   assert.equal(
-    (await grant({ phone_e164: "+919800000001", role: "janitor" })).body.code,
+    (await invalidOnPurpose(() => grant({ phone_e164: "+919800000001", role: "janitor" }))).body
+      .code,
     "request.invalid",
   );
   assert.equal(
@@ -210,12 +213,16 @@ test("the list is scoped by hub: a hub manager never sees a hub-less society, an
 });
 
 test("POST /v1/admin/societies takes no status: a new society is a prospect; towers get a, b, c", async () => {
-  const noKey = await call("POST", "/v1/admin/societies", { body: { name: "Palm Court" } });
+  const noKey = await invalidOnPurpose(() =>
+    call("POST", "/v1/admin/societies", { body: { name: "Palm Court" } }),
+  );
   assert.equal(noKey.body.code, "request.idempotency_key_required");
-  const withStatus = await create({ name: "Palm Court", status: "prospect" });
+  const withStatus = await invalidOnPurpose(() =>
+    create({ name: "Palm Court", status: "prospect" }),
+  );
   assert.equal(withStatus.status, 422);
   assert.deepEqual(fieldsOf(withStatus), ["status"]);
-  assert.deepEqual(fieldsOf(await create({ name: "P" })), ["name"]);
+  assert.deepEqual(fieldsOf(await invalidOnPurpose(() => create({ name: "P" }))), ["name"]);
 
   const made = await create({
     name: "Palm Court",
@@ -258,13 +265,17 @@ test("PATCH /v1/admin/societies/{id} takes boundary and towers, answers the unlo
       (/** @type {{ id: string }} */ s) => s.id === id,
     );
   for (const bad of [{ hub_id: KHARGHAR_HUB_ID }, { flats: 10 }, { name: "X Y" }, { slug: "x" }]) {
-    const r = await patch(bad);
+    const r = await invalidOnPurpose(() => patch(bad));
     assert.equal(r.status, 422, JSON.stringify(bad));
     assert.equal(r.body.code, "request.invalid");
   }
-  assert.deepEqual(fieldsOf(await patch({ status: "prospect" })), ["status"]);
+  assert.deepEqual(fieldsOf(await invalidOnPurpose(() => patch({ status: "prospect" }))), [
+    "status",
+  ]);
   assert.deepEqual(fieldsOf(await patch({ towers: null })), ["towers"]);
-  assert.deepEqual(fieldsOf(await patch({ unlock_threshold: 0 })), ["unlock_threshold"]);
+  assert.deepEqual(fieldsOf(await invalidOnPurpose(() => patch({ unlock_threshold: 0 }))), [
+    "unlock_threshold",
+  ]);
   const open = { type: "Polygon", coordinates: [[[73, 19]]] };
   assert.equal((await patch({ boundary: open })).body.code, "community.boundary_invalid");
 
@@ -354,7 +365,10 @@ test("GET /v1/admin/society-requests is Page[SocietyRequestAdmin]: newest first,
 
 test("accepting a request makes a prospect society and closes the request (201 { request, society })", async () => {
   const [req] = await requests("?status=received");
-  assert.equal((await review(req.id, "accept", { status: "live" })).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => review(req.id, "accept", { status: "live" }))).status,
+    422,
+  );
   const foreign = await review(req.id, "accept", { hub_id: TALOJA_HUB_ID }, "hub_manager");
   assert.equal(foreign.status, 403);
   const done = await review(req.id, "accept");
@@ -397,8 +411,8 @@ test("duplicate needs a listed society (422 on society_id) and PATCH { status: r
 
   const undo = (/** @type {unknown} */ body) =>
     call("PATCH", `/v1/admin/society-requests/${req.id}`, { body });
-  assert.equal((await undo({ status: "accepted" })).status, 422);
-  assert.equal((await undo({ status: "received", name: "x" })).status, 422);
+  assert.equal((await invalidOnPurpose(() => undo({ status: "accepted" }))).status, 422);
+  assert.equal((await invalidOnPurpose(() => undo({ status: "received", name: "x" }))).status, 422);
   const back = await undo({ status: "received" });
   assert.equal(back.status, 200);
   assert.equal(back.body.status, "received");

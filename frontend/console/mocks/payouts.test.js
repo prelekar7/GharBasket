@@ -1,8 +1,8 @@
 // The payout mocks answer with the real M5 §3.5 shapes and rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { recentWeeks } from "../lib/payout-weeks.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { payoutsHandlers } from "./payouts.js";
 
 /**
@@ -50,7 +50,7 @@ test("only an admin retries, a replay answers the first call, and only a held or
   const failed = body.items[0];
   const path = `/v1/admin/payouts/${failed.id}/retry`;
   assert.equal((await call("POST", path, { role: "hub_manager", key: "k0" })).status, 403);
-  assert.equal((await call("POST", path)).status, 400);
+  assert.equal((await invalidOnPurpose(() => call("POST", path))).status, 400);
   const first = await call("POST", path, { key: "k1" });
   assert.equal(first.status, 200);
   assert.equal(first.body.status, "pending");

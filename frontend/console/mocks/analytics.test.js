@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { getResponse } from "msw";
 import { analyticsHandlers } from "./analytics.js";
+import { getResponse } from "./contract.js";
 import { KHARGHAR_HUB_ID, TALOJA_HUB_ID } from "./hubs.js";
 
 /** @param {string} path @param {string} query @param {string | null} role */
@@ -69,7 +69,7 @@ describe("kpis", () => {
     assert.equal((await kpis(`hub_id=${TALOJA_HUB_ID}`, "franchise_owner")).status, 403);
     assert.equal((await kpis(`hub_id=${KHARGHAR_HUB_ID}`, "franchise_owner")).status, 200);
     assert.equal((await kpis(`hub_id=${KHARGHAR_HUB_ID}`, "ngo_coordinator")).status, 403);
-    assert.equal((await kpis("hub_id=nowhere", "admin")).status, 404);
+    assert.equal((await kpis("hub_id=0199ffff-0000-7000-8000-000000000000", "admin")).status, 404);
     assert.equal((await kpis(`hub_id=${KHARGHAR_HUB_ID}`, null)).status, 401);
     const denied = await kpis("", "hub_manager");
     assert.equal((await denied.json()).code, "auth.forbidden");

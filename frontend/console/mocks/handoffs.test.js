@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { getResponse } from "msw";
 import { communityHandlers } from "./community.js";
+import { getResponse } from "./contract.js";
 import { handoffsHandlers, handoffsStore } from "./handoffs.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { NGO_ID } from "./ids.js";

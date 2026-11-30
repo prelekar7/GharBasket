@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { captainsHandlers } from "./captains.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { SOCIETY_ID } from "./ids.js";
 import { partnersStore } from "./partners.js";
 
@@ -46,7 +46,7 @@ test("a society lists its captains newest first, and only staff see them", async
     role: "franchise_owner",
   });
   assert.equal(franchise.status, 403);
-  const unknown = await call("GET", "/v1/societies/nope/captains");
+  const unknown = await call("GET", "/v1/societies/0199ffff-0000-7000-8000-000000000000/captains");
   assert.equal(unknown.body.code, "community.society_not_found");
 });
 
@@ -82,7 +82,7 @@ test("appointing follows the M9 rules, and ending frees the society", async () =
 
   const end = (/** @type {string} */ id, /** @type {object} */ body) =>
     call("POST", `/v1/captains/${id}/end`, { body });
-  assert.equal((await end(made.body.id, { reason: "bored" })).status, 422);
+  assert.equal((await invalidOnPurpose(() => end(made.body.id, { reason: "bored" }))).status, 422);
   const ended = await end(made.body.id, { reason: "hub_decision", note: "moved away" });
   assert.deepEqual([ended.body.status, ended.body.end_reason], ["ended", "hub_decision"]);
   assert.ok(ended.body.until);
@@ -90,7 +90,10 @@ test("appointing follows the M9 rules, and ending frees the society", async () =
     (await end(made.body.id, { reason: "hub_decision" })).body.code,
     "community.captain_already_ended",
   );
-  assert.equal((await end("nope", { reason: "hub_decision" })).status, 404);
+  assert.equal(
+    (await end("0199ffff-0000-7000-8000-000000000000", { reason: "hub_decision" })).status,
+    404,
+  );
   // The society can have a captain again.
   assert.equal((await appoint(KRISHNA, { partner_id: savita })).status, 201);
 });
