@@ -60,7 +60,7 @@ export function KitForm({ recipes, categories }) {
       const result = await createKit(input, idempotencyKey).catch(() => null);
       if (result?.ok) {
         key.current = null;
-        toast(`${result.kit.names.en} made. It goes on sale once hubs can assemble kits.`);
+        toast(`${result.kit.names.en} made. It goes on sale once it is active and priced.`);
         router.replace(`/kits/${result.kit.product_id}`);
         return;
       }

@@ -1,22 +1,24 @@
 "use client";
 
-import { Badge, Button, toast } from "@gharbasket/ui";
+import { Badge, Button, Dialog, toast } from "@gharbasket/ui";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { formatShelfLife } from "@/lib/catalog.js";
 import { formatWhen } from "@/lib/format.js";
-import { regenerateKit } from "./actions.js";
+import { regenerateKit, setKitActive } from "./actions.js";
 import { KitLines } from "./KitLines.jsx";
 
 /**
  * One kit (M2 §3.6): its recipe, servings and lines. When the recipe changed since the lines were made, an
  * admin can regenerate them; nothing changes by itself, because the lines are what a customer gets for the
- * kit's price.
+ * kit's price. An admin also activates or deactivates the kit (the product PATCH); it is sold once it is
+ * active and priced on a hub's price list.
  * @param {{ kit: import("@/lib/kits.js").AdminKit, canWrite: boolean }} props
  */
 export function KitDetail({ kit: initial, canWrite }) {
   const [kit, setKit] = useState(initial);
   const [error, setError] = useState("");
+  const [activating, setActivating] = useState(false);
   const [pending, startTransition] = useTransition();
 
   function onRegenerate() {
@@ -28,6 +30,26 @@ export function KitDetail({ kit: initial, canWrite }) {
         setKit(result.kit);
         toast(
           changed ? "Lines remade from the recipe" : "Nothing changed: the lines already match",
+        );
+      } else {
+        setError(
+          result?.message || "That did not go through. Check your connection and try again.",
+        );
+      }
+    });
+  }
+
+  /** @param {boolean} active */
+  function onSetActive(active) {
+    setError("");
+    startTransition(async () => {
+      const result = await setKitActive(kit.product_id, active, kit.version).catch(() => null);
+      if (result?.ok) {
+        setKit(result.kit);
+        toast(
+          active
+            ? `${result.kit.names.en} is active. Price it on a hub's price list to sell it.`
+            : `${result.kit.names.en} is switched off`,
         );
       } else {
         setError(
@@ -53,9 +75,18 @@ export function KitDetail({ kit: initial, canWrite }) {
           </p>
         </div>
         {canWrite && (
-          <Button variant="secondary" onPress={onRegenerate} isDisabled={pending}>
-            Regenerate from the recipe
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onPress={onRegenerate} isDisabled={pending}>
+              Regenerate from the recipe
+            </Button>
+            <Button
+              variant={kit.active ? "secondary" : "primary"}
+              onPress={kit.active ? () => onSetActive(false) : () => setActivating(true)}
+              isDisabled={pending}
+            >
+              {kit.active ? "Deactivate" : "Activate"}
+            </Button>
+          </div>
         )}
       </div>
 
@@ -96,10 +127,18 @@ export function KitDetail({ kit: initial, canWrite }) {
           <dt className="text-fg-secondary">Status</dt>
           <dd>
             {kit.active ? (
-              <Badge tone="primary">On sale</Badge>
+              <Badge tone="primary">Active</Badge>
             ) : (
-              <Badge tone="outline">Not on sale yet: hubs cannot assemble kits</Badge>
+              <Badge tone="outline">Not active</Badge>
             )}
+            <span className="ml-2 text-fg-secondary">
+              {kit.active
+                ? "On sale at every hub whose price list has it."
+                : "Not on sale. It goes on sale once it is active and priced."}{" "}
+              <Link href="/prices" className="text-link underline">
+                Prices
+              </Link>
+            </span>
           </dd>
           <dt className="text-fg-secondary">Lines made</dt>
           <dd>
@@ -113,6 +152,22 @@ export function KitDetail({ kit: initial, canWrite }) {
         <h2 className="text-[17px] leading-6 font-bold">What goes in</h2>
         <KitLines lines={kit.lines} />
       </section>
+
+      <Dialog
+        title={`Activate ${kit.names.en}?`}
+        confirmLabel="Activate"
+        cancelLabel="Cancel"
+        isOpen={activating}
+        onOpenChange={setActivating}
+        onConfirm={() => onSetActive(true)}
+      >
+        Customers can order it once a hub manager has priced it. Check the lines below, then add it
+        to a hub's price list on the{" "}
+        <Link href="/prices" className="text-link underline">
+          Prices
+        </Link>{" "}
+        screen.
+      </Dialog>
     </>
   );
 }
