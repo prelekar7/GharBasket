@@ -4,6 +4,9 @@ import { ApiError, request } from "@/lib/api.js";
 import { useSession } from "@/lib/session.js";
 import { flatLabel } from "./address.js";
 
+/** The current consent notice version, the same for every purpose (M1 §3.2). */
+const CONSENT_VERSION = "v1";
+
 /**
  * @typedef {import("@/mocks/householdStore.js").Household} Household
  * @typedef {Household} HouseholdSummary
@@ -52,14 +55,45 @@ export function useSubscription() {
   });
 }
 
-/** Whether health personalisation is on: its consent in GET /v1/consents (M1, a bare list). */
-export function useHealthConsent() {
+/**
+ * Whether one consent purpose is granted: its entry in GET /v1/consents (M1, a bare list with one
+ * entry per purpose). All purposes share one cached list.
+ * @param {"health_personalisation" | "whatsapp"} purpose
+ */
+export function useConsent(purpose) {
   return useQuery({
     queryKey: ["consents"],
-    queryFn: async () =>
-      /** @type {import("@/mocks/householdStore.js").Consent[]} */ (
-        await request("/v1/consents")
-      ).find((c) => c.purpose === "health_personalisation")?.granted ?? false,
+    queryFn: () =>
+      /** @type {Promise<import("@/mocks/householdStore.js").Consent[]>} */ (
+        request("/v1/consents")
+      ),
+    select: (list) => list.find((c) => c.purpose === purpose)?.granted ?? false,
+  });
+}
+
+/** Whether health personalisation is on. */
+export const useHealthConsent = () => useConsent("health_personalisation");
+
+/** Grants one optional consent at the current notice version (POST /v1/consents, M1 §3.2). */
+export function useGiveConsent() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (/** @type {"whatsapp"} */ purpose) =>
+      /** @type {Promise<import("@/mocks/householdStore.js").Consent>} */ (
+        request("/v1/consents", {
+          method: "POST",
+          body: { purpose, version: CONSENT_VERSION, granted: true },
+        })
+      ),
+    onSuccess: (saved) => {
+      // At once, so the next switch does not ask again while the list reloads.
+      client.setQueryData(
+        ["consents"],
+        (/** @type {import("@/mocks/householdStore.js").Consent[] | undefined} */ list) =>
+          list?.map((c) => (c.purpose === saved.purpose ? saved : c)),
+      );
+      client.invalidateQueries({ queryKey: ["consents"] });
+    },
   });
 }
 

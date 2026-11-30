@@ -122,6 +122,23 @@ describe("startPinging (batching, unchanged)", () => {
     expect(post).toHaveBeenCalledOnce();
   });
 
+  it("on 422 drops that batch and sends the rest, never retrying it", async () => {
+    const { startPinging } = await load(false);
+    const { ApiError } = await import("@/lib/api.js");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const post = vi
+      .fn(okPost)
+      .mockRejectedValueOnce(new ApiError({ status: 422, code: "request.invalid" }));
+    startPinging("r1", { post });
+    for (let i = 0; i < 25; i++) handlers?.onPing(ping(200 - i * 5));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1]).toHaveLength(5);
+    expect(warn).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it("the returned function stops the timer and the tracking", async () => {
     const { startPinging } = await load(false);
     const post = vi.fn(okPost);

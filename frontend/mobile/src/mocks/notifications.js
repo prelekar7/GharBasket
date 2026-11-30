@@ -3,6 +3,7 @@
 // few rendered examples. Shapes beyond the spec's endpoints are our proposal.
 import { HttpResponse, http } from "msw";
 import { caller } from "./handlers.js";
+import { accountOf } from "./householdStore.js";
 
 const READ_KEY = "gb-mock-notif-read";
 const PREFS_KEY = "gb-mock-notif-prefs";
@@ -98,6 +99,22 @@ export const notificationHandlers = [
           code: "notifications.category_unknown",
         },
         { status: 422, headers: { "content-type": "application/problem+json" } },
+      );
+    // Any WhatsApp switch needs the M1 `whatsapp` consent (M11 §3.1), like the API.
+    const phone = caller(request);
+    const consented = accountOf(String(phone))?.consents.some(
+      (c) => c.purpose === "whatsapp" && c.granted,
+    );
+    if (body.categories.some((c) => c.whatsapp) && !consented)
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Forbidden",
+          status: 403,
+          code: "notifications.whatsapp_consent_required",
+          detail: "Agree to updates on WhatsApp first.",
+        },
+        { status: 403, headers: { "content-type": "application/problem+json" } },
       );
     // Quiet hours stay as set: delivery-critical messages are the only ones sent at night (M11 US-4).
     const prefs = { ...defaultPrefs(), categories: body.categories };

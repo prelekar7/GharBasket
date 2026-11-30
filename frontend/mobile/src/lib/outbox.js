@@ -6,7 +6,7 @@
 import { App } from "@capacitor/app";
 import Dexie, { liveQuery } from "dexie";
 import { useEffect, useState } from "react";
-import { ApiError, request } from "@/lib/api.js";
+import { ApiError, activeRoleHeader, request } from "@/lib/api.js";
 
 /**
  * @typedef {object} OutboxItem
@@ -20,6 +20,10 @@ import { ApiError, request } from "@/lib/api.js";
  * @property {number} attempts
  * @property {string} [lastError] problem+json code of the last failure
  * @property {string} [target] what the action is about ("deliveries/<id>"), see targetOf()
+ * @property {string | null} [role] the X-Active-Role it was saved under, sent again on every
+ *   replay: the server checks only the role in the header, so a captain's handover replayed after
+ *   she switched to customer would be refused for good. Items saved before this field existed have
+ *   none and go out under the current role.
  */
 
 export const db = new Dexie("gharbasket");
@@ -53,6 +57,7 @@ export async function enqueue(
     path: action.path,
     body: action.body ?? {},
     target: targetOf(action.path),
+    role: activeRoleHeader(),
     createdAt: Date.now(),
     status: "waiting",
     attempts: 0,
@@ -156,6 +161,7 @@ async function pass() {
         method: item.method,
         body: item.body,
         headers: { "idempotency-key": item.key },
+        ...(item.role ? { role: item.role } : {}),
       });
       await outbox.delete(/** @type {number} */ (item.id));
       await dropStaleFailures(item);

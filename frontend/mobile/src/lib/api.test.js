@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, fieldError } from "@/lib/api.js";
+import { ApiError, authHeaders, fieldError, setActiveRoleHeader } from "@/lib/api.js";
 
 /** @param {number} status @param {unknown} body @param {string} [type] */
 const respond = (status, body, type = "application/problem+json") =>
@@ -35,6 +35,14 @@ describe("ApiError", () => {
     expect(fieldError(e, "phone")).toBe("Enter 10 digits");
     expect(fieldError(e, "name")).toBeUndefined();
     expect(fieldError(new Error("x"), "phone")).toBeUndefined();
+  });
+
+  it("sends the current X-Active-Role, or the one a replay asks for", () => {
+    setActiveRoleHeader("customer");
+    expect(authHeaders()["x-active-role"]).toBe("customer");
+    expect(authHeaders("captain:soc-1")["x-active-role"]).toBe("captain:soc-1");
+    setActiveRoleHeader(null);
+    expect(authHeaders()).not.toHaveProperty("x-active-role");
   });
 
   it("defaults the code to http.<status> when the body is not a problem", async () => {

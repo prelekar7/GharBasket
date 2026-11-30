@@ -4,7 +4,7 @@ const request = vi.fn();
 vi.mock("@/lib/api.js", () => ({ request }));
 vi.mock("@/lib/env.js", () => ({ NATIVE: false, MOCK: false, API_BASE: "" }));
 
-const { UPLOAD_LIMITS, UploadTooLargeError, uploadFile } = await import("./upload.js");
+const { UPLOAD_LIMITS, UploadTooLargeError, uploadFile, uploadOnce } = await import("./upload.js");
 
 const MB = 1024 * 1024;
 /** A blob of `bytes` bytes. @param {number} bytes @param {string} [type] */
@@ -75,5 +75,24 @@ describe("uploadFile", () => {
   it("still fails with the storage status when the PUT is refused", async () => {
     put.mockResolvedValue(new Response(null, { status: 403 }));
     await expect(uploadFile(blob(10), "order_issue_photo")).rejects.toThrow("upload 403");
+  });
+});
+
+describe("uploadOnce", () => {
+  it("uploads a file once per cache, so a retry sends the same keys", async () => {
+    const cache = new WeakMap();
+    const photo = blob(10);
+    expect(await uploadOnce(cache, photo, "donation_photo")).toBe("uploads/u/abc.jpg");
+    expect(await uploadOnce(cache, photo, "donation_photo")).toBe("uploads/u/abc.jpg");
+    expect(put).toHaveBeenCalledOnce();
+  });
+
+  it("forgets a failed upload, so the next try uploads again", async () => {
+    const cache = new WeakMap();
+    const photo = blob(10);
+    put.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(uploadOnce(cache, photo, "donation_photo")).rejects.toThrow("upload 503");
+    expect(await uploadOnce(cache, photo, "donation_photo")).toBe("uploads/u/abc.jpg");
+    expect(put).toHaveBeenCalledTimes(2);
   });
 });

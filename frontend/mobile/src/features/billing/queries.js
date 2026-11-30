@@ -103,25 +103,28 @@ export function useRefunds() {
 
 /**
  * Send unused wallet money back to its source; `null` = everything refundable (POST
- * /v1/wallet/refund-to-source). The key is kept after a lost answer, so trying again cannot refund
- * twice, and dropped after any answer, so a new amount is a new request.
+ * /v1/wallet/refund-to-source). One key per amount: it is kept after a lost answer, so trying the
+ * same amount again cannot refund twice, and dropped after any answer. Another amount is another
+ * request with its own key (the same key with a different body is 422
+ * `request.idempotency_mismatch`).
  */
 export function useRefundToSource() {
   const client = useQueryClient();
-  const key = useRef(/** @type {string | null} */ (null));
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
   return useMutation({
     mutationFn: (/** @type {number | null} */ amountPaise) => {
-      key.current ??= crypto.randomUUID();
+      const id = String(amountPaise);
+      keys.current[id] ??= crypto.randomUUID();
       return /** @type {Promise<Refund>} */ (
         request("/v1/wallet/refund-to-source", {
           method: "POST",
           body: { amount_paise: amountPaise },
-          headers: { "idempotency-key": key.current },
+          headers: { "idempotency-key": keys.current[id] },
         })
       );
     },
-    onSettled: (_d, e) => {
-      if (!e || (e instanceof ApiError && e.status < 500)) key.current = null;
+    onSettled: (_d, e, amountPaise) => {
+      if (!e || (e instanceof ApiError && e.status < 500)) delete keys.current[String(amountPaise)];
       client.invalidateQueries({ queryKey: ["wallet"] });
       client.invalidateQueries({ queryKey: ["wallet-refunds"] });
     },

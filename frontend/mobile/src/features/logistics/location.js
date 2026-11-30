@@ -77,10 +77,17 @@ export function startPinging(routeId, { onDenied, post = postPings } = {}) {
           buffer = buffer.slice(pings.length);
         } catch (e) {
           // 409: the route is no longer in progress, so the backlog is useless and so is tracking.
+          // 422: the server will refuse this batch every time, so it goes and the rest are sent
+          // (toPing keeps values in range; this is the safety net, never a retry loop).
           // Anything else: try again later.
           if (e instanceof ApiError && e.status === 409) {
             buffer = [];
             stop();
+          }
+          if (e instanceof ApiError && e.status === 422) {
+            console.warn("location: batch refused, dropped", pings.length, e.errors);
+            buffer = buffer.slice(pings.length);
+            continue;
           }
           return;
         }

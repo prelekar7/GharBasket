@@ -25,25 +25,27 @@ export function useReferrals() {
 }
 
 /**
- * The neighbour claims a code (POST /v1/referrals). The key is kept after a lost answer, so trying
- * again cannot claim twice, and dropped after any answer, so another code is a new request.
+ * The neighbour claims a code (POST /v1/referrals). One key per code: it is kept after a lost
+ * answer, so trying the same code again cannot claim twice, and dropped after any answer. A code
+ * typed again differently is another request with its own key (the same key with a different body
+ * is 422 `request.idempotency_mismatch`).
  */
 export function useClaimReferral() {
   const client = useQueryClient();
-  const key = useRef(/** @type {string | null} */ (null));
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
   return useMutation({
     mutationFn: (/** @type {string} */ code) => {
-      key.current ??= crypto.randomUUID();
+      keys.current[code] ??= crypto.randomUUID();
       return /** @type {Promise<{ id: string, status: "joined", referee_points: number, converts_on: "first_delivered_box" }>} */ (
         request("/v1/referrals", {
           method: "POST",
           body: { code },
-          headers: { "idempotency-key": key.current },
+          headers: { "idempotency-key": keys.current[code] },
         })
       );
     },
-    onSettled: (_d, e) => {
-      if (!e || (e instanceof ApiError && e.status < 500)) key.current = null;
+    onSettled: (_d, e, code) => {
+      if (!e || (e instanceof ApiError && e.status < 500)) delete keys.current[code];
       client.invalidateQueries({ queryKey: ["referrals"] });
     },
   });

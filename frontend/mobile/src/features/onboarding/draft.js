@@ -18,7 +18,7 @@ import { fromMembers } from "./members.js";
  * @property {number} weekendCookMinutes
  * @property {number[]} noCookDays 0 = Monday … 6 = Sunday
  * @property {number | null} budgetLockPaise monthly vegetable budget for Budget Lock (M3); null = off
- * @property {boolean} whatsappConsent optional DPDP consent for WhatsApp updates: purpose `marketing`
+ * @property {boolean} whatsappConsent optional DPDP consent for WhatsApp updates: purpose `whatsapp`
  * @property {boolean} insightsConsent optional DPDP consent to improve plans for the society (anonymised): purpose `research_anonymised`
  */
 

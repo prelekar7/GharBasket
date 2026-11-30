@@ -10,16 +10,17 @@ const KEY = "gb-onboarding-key";
 /**
  * The consents to record, as the API's purposes (M1 §3.2). The screen's "Account and delivery"
  * card is `service_delivery` and `personalisation`, both required and always on. Its three
- * optional switches are `health_personalisation` (health tags), `marketing` (WhatsApp updates:
- * box ready, payment and delivery notices) and `research_anonymised` ("improve plans for my
- * society": anonymised use of edits). Only the ones said yes to are sent: never given is the same
- * as no record.
+ * optional switches are `health_personalisation` (health tags), `whatsapp` (WhatsApp updates: box
+ * ready, payment and delivery notices; the purpose M11 checks before saving a WhatsApp switch and
+ * before every message) and `research_anonymised` ("improve plans for my society": anonymised use
+ * of edits). There is no marketing switch: `marketing` is never asked for here. Only the ones said
+ * yes to are sent: never given is the same as no record.
  * @param {import("./draft.js").HouseholdDraft} h
  */
 export function consentsOf(h) {
   const granted = ["service_delivery", "personalisation"];
   if (h.healthConsent) granted.push("health_personalisation");
-  if (h.whatsappConsent) granted.push("marketing");
+  if (h.whatsappConsent) granted.push("whatsapp");
   if (h.insightsConsent) granted.push("research_anonymised");
   return granted.map((purpose) => ({ purpose, version: CONSENT_VERSION, granted: true }));
 }
