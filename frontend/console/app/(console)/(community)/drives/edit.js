@@ -65,3 +65,52 @@ export function ngoPatch(ngo, form) {
     patch.accepts = form.accepts;
   return { patch, errors };
 }
+
+/**
+ * The fields of a drive that changed, for `PATCH /v1/admin/drives/{id}` (`If-Match`). A running drive's dates may only be
+ * extended (its start stays, its end may only move later); an upcoming drive's dates are free; an ended or cancelled drive
+ * keeps its dates. The multiplier is 1.0 to 3.0 with one decimal.
+ * @param {{ state: string, starts_on: string, ends_on: string, multiplier: number, goal_items: number | null,
+ *   ngo: { id: string } | null }} drive
+ * @param {{ starts_on: string, ends_on: string, multiplier: string, goal_items: string, ngo_id: string }} form
+ * @param {string} today IST date
+ * @returns {{ patch: Record<string, unknown> | null, errors: Record<string, string> }}
+ */
+export function drivePatch(drive, form, today) {
+  /** @type {Record<string, string>} */
+  const errors = {};
+  const mult10 = /^\d(\.\d)?$/.test(form.multiplier.trim())
+    ? Math.round(Number(form.multiplier) * 10)
+    : Number.NaN;
+  if (!(mult10 >= 10 && mult10 <= 30))
+    errors.multiplier = "From 1 to 3, one decimal (for example 1.5)";
+  const goalText = form.goal_items.trim();
+  const goal = goalText === "" ? null : /^\d{1,6}$/.test(goalText) ? Number(goalText) : Number.NaN;
+  if (goal !== null && !(goal >= 1 && goal <= 100000))
+    errors.goal_items = "Leave empty, or 1 to 100,000 items";
+  const running = drive.state === "running";
+  if (form.ends_on < form.starts_on) errors.ends_on = "The end can’t be before the start";
+  else if (running && form.ends_on < drive.ends_on)
+    errors.ends_on = "A running drive can only be extended";
+  else if (drive.state === "upcoming" && form.starts_on < today)
+    errors.starts_on = "An upcoming drive can’t start in the past";
+  if (Object.keys(errors).length > 0) return { patch: null, errors };
+  /** @type {Record<string, unknown>} */
+  const patch = {};
+  if (!running && form.starts_on !== drive.starts_on) patch.starts_on = form.starts_on;
+  if (form.ends_on !== drive.ends_on) patch.ends_on = form.ends_on;
+  if (mult10 !== Math.round(drive.multiplier * 10)) patch.multiplier = mult10 / 10;
+  if (goal !== drive.goal_items) patch.goal_items = goal;
+  if ((form.ngo_id || null) !== (drive.ngo?.id ?? null)) patch.ngo_id = form.ngo_id || null;
+  return { patch, errors };
+}
+
+/**
+ * Who may change a drive: an admin any live one, a hub manager only a hub or society drive (the platform's are the admin's).
+ * Ended and cancelled drives are history.
+ * @param {string | null} role
+ * @param {{ scope: string, state: string }} drive
+ */
+export const canEditDrive = (role, drive) =>
+  (drive.state === "running" || drive.state === "upcoming") &&
+  (role === "admin" || (role === "hub_manager" && drive.scope !== "platform"));

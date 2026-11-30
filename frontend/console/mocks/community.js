@@ -454,6 +454,68 @@ export const communityHandlers = [
     return HttpResponse.json(ngo, { headers: { etag: `"${ngo.version}"` } });
   }),
 
+  // PATCH /v1/admin/drives/{id} (admin, hub manager for a hub or society drive in their hub; If-Match = version): any of
+  // starts_on, ends_on, multiplier, goal_items, ngo_id (null removes it), codes, or state: "cancelled". Scope, hub and society
+  // stay. A running drive's dates may only be extended; an ended or cancelled drive keeps its dates.
+  http.patch("*/v1/admin/drives/:id", async ({ request, params }) => {
+    const denied = need(request, ["admin", "hub_manager"]);
+    if (denied) return denied;
+    const drive = communityStore().drives.find((d) => d.id === params.id);
+    const role = roleOf(request);
+    if (
+      !drive ||
+      (role === "hub_manager" && drive.hub_id !== null && drive.hub_id !== KHARGHAR_HUB_ID)
+    )
+      return problem(404, "community.drive_not_found", "No such drive");
+    if (role === "hub_manager" && drive.scope === "platform")
+      return problem(403, "auth.forbidden", "A hub manager changes their own hub's drives");
+    const stale = checkIfMatch(request, drive.version);
+    if (stale) return stale;
+    const body = /** @type {Record<string, any> | null} */ (await request.json().catch(() => null));
+    const before = driveOut(drive);
+    /** @type {Record<string, any>} */
+    const next = { ...drive };
+    const errors = [];
+    if (body?.state !== undefined && body.state !== "cancelled")
+      errors.push(fieldError("state", "Only cancelled can be set", "literal_error"));
+    if (body?.multiplier !== undefined) {
+      const m = Number(body.multiplier);
+      if (!(m >= 1 && m <= 3 && Number.isInteger(m * 10)))
+        errors.push(fieldError("multiplier", "1.0 to 3.0, one decimal"));
+      else next.multiplier = m;
+    }
+    if (body?.goal_items !== undefined) next.goal_items = body.goal_items;
+    if (body?.codes !== undefined) next.codes = body.codes;
+    if (body?.ngo_id !== undefined) {
+      const ngo = communityStore().ngos.find((n) => n.id === body.ngo_id);
+      if (body.ngo_id !== null && !ngo)
+        return problem(404, "community.ngo_not_found", "No such NGO");
+      if (ngo && !ngo.accepts.includes("items"))
+        return problem(422, "community.ngo_does_not_accept", "That NGO does not take items");
+      next.ngo = ngo ? { id: ngo.id, name: ngo.name } : null;
+    }
+    const dates = before.state === "running" || before.state === "upcoming";
+    for (const field of ["starts_on", "ends_on"]) {
+      if (body?.[field] === undefined) continue;
+      if (!isDate(body[field])) errors.push(fieldError(field, "Pick a date", "date_parsing"));
+      else if (dates) next[field] = body[field];
+    }
+    if (errors.length) return problem(422, "request.invalid", "Check the form", { errors });
+    const started = before.state === "running";
+    if (
+      next.ends_on < next.starts_on ||
+      (started && (next.starts_on !== drive.starts_on || next.ends_on < drive.ends_on)) ||
+      (before.state === "upcoming" && next.starts_on < TODAY)
+    )
+      return problem(422, "community.drive_dates_invalid", "Check the dates of the drive", {
+        errors: [fieldError("ends_on", "Pick valid dates")],
+      });
+    if (body?.state === "cancelled" && before.state !== "ended") next.cancelled = true;
+    if (JSON.stringify(next) !== JSON.stringify(drive))
+      Object.assign(drive, next, { version: drive.version + 1 });
+    return HttpResponse.json(driveOut(drive), { headers: { etag: `"${drive.version}"` } });
+  }),
+
   // GET /v1/admin/donations?hub_id=&status=picked_up : oldest first, with the donor's place and 5-minute photo links
   http.get("*/v1/admin/donations", ({ request }) => {
     const denied = need(request, ["admin", "hub_manager"]);

@@ -283,4 +283,37 @@ describe("changing point rates, NGOs and drives", () => {
     assert.equal((await patch({}, 1, "hub_manager")).status, 403);
     assert.equal((await patch({ kind: "zoo" }, body.version)).status, 422);
   });
+
+  test("a running drive can only be extended, a hub manager keeps to their hub, and cancelling is final", async () => {
+    const { items } = await (await call("GET", "drives", ADMIN)).json();
+    const diwali = items.find((/** @type {any} */ d) => d.code === "diwali-2026");
+    const patch = (/** @type {any} */ drive, /** @type {object} */ body, role = "admin") =>
+      call("PATCH", `admin/drives/${drive.id}`, {
+        role,
+        body,
+        headers: { "if-match": `"${drive.version}"` },
+      });
+    const shorter = await patch(diwali, { ends_on: "2026-10-20" });
+    assert.equal(shorter.status, 422);
+    assert.equal((await shorter.json()).code, "community.drive_dates_invalid");
+    assert.equal((await patch(diwali, { multiplier: 3.5 })).status, 422);
+    assert.equal(
+      (await patch(diwali, {}, "hub_manager")).status,
+      403,
+      "a platform drive is the admin's",
+    );
+    const longer = await (
+      await patch(diwali, { ends_on: "2026-11-10", goal_items: 300, multiplier: 2.5 })
+    ).json();
+    assert.deepEqual(
+      [longer.ends_on, longer.goal_items, longer.multiplier, longer.version],
+      ["2026-11-10", 300, 2.5, diwali.version + 1],
+    );
+    const unset = await (await patch(longer, { ngo_id: null })).json();
+    assert.equal(unset.ngo, null);
+    const cancelled = await (await patch(unset, { state: "cancelled" })).json();
+    assert.equal(cancelled.state, "cancelled");
+    const gone = await call("GET", "drives?state=cancelled", ADMIN);
+    assert.ok((await gone.json()).items.some((/** @type {any} */ d) => d.id === diwali.id));
+  });
 });
