@@ -1,16 +1,11 @@
-import { Button, EmptyState, IconButton, Sheet, Skeleton, Switch, toast } from "@gharbasket/ui";
+import { Button, EmptyState, IconButton, Skeleton, toast } from "@gharbasket/ui";
 import { ArrowLeftIcon, GearSixIcon } from "@phosphor-icons/react";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScreenError } from "@/components/ScreenError.jsx";
-import {
-  useInbox,
-  useMarkAllRead,
-  useMarkRead,
-  usePrefs,
-  useSavePrefs,
-} from "@/features/notifications/queries.js";
+import { PrefsSheet } from "@/features/notifications/PrefsSheet.jsx";
+import { useInbox, useMarkAllRead, useMarkRead } from "@/features/notifications/queries.js";
 import { clockTime, istClock, shortDate } from "@/features/subscriptions/format.js";
 
 /** Notifications: the in-app inbox and what you want to hear about, where (M11 screens). */
@@ -103,87 +98,5 @@ function Notifications() {
       )}
       <PrefsSheet open={settings} onClose={() => setSettings(false)} />
     </div>
-  );
-}
-
-/** Per category: push and WhatsApp. Quiet hours are fixed at night (M11 US-4, US-5). @param {{ open: boolean, onClose: () => void }} props */
-function PrefsSheet({ open, onClose }) {
-  const { t, i18n } = useTranslation();
-  const lang = i18n.resolvedLanguage ?? "en-IN";
-  const prefs = usePrefs();
-  const save = useSavePrefs();
-  const [draft, setDraft] = useState(prefs.data?.categories ?? []);
-  useEffect(() => {
-    if (open && prefs.data) setDraft(prefs.data.categories);
-  }, [open, prefs.data]);
-  const set = (
-    /** @type {string} */ category,
-    /** @type {"push" | "whatsapp"} */ ch,
-    /** @type {boolean} */ on,
-  ) => setDraft((d) => d.map((c) => (c.category === category ? { ...c, [ch]: on } : c)));
-
-  return (
-    <Sheet
-      open={open}
-      onOpenChange={(o) => !o && onClose()}
-      title={t("notif.settings")}
-      description={
-        prefs.data
-          ? t("notif.quiet", {
-              from: clockTime(prefs.data.quiet_start, lang),
-              to: clockTime(prefs.data.quiet_end, lang),
-            })
-          : undefined
-      }
-      footer={
-        <Button
-          variant="primary"
-          size="lg"
-          block
-          isPending={save.isPending}
-          onPress={() =>
-            prefs.data &&
-            save.mutate(
-              { ...prefs.data, categories: draft },
-              {
-                onSuccess: () => {
-                  onClose();
-                  toast(t("notif.saved"));
-                },
-                onError: () => toast(t("profile.saveFailed")),
-              },
-            )
-          }
-        >
-          {t("profile.edit.save")}
-        </Button>
-      }
-    >
-      {prefs.isPending ? (
-        <Skeleton lines={5} />
-      ) : (
-        <div className="flex flex-col gap-3">
-          {draft.map((c) => (
-            <fieldset
-              key={c.category}
-              className="m-0 flex flex-col border-0 border-b border-line p-0 pb-2"
-            >
-              <legend className="mb-1 p-0 font-semibold">{t(`notif.cat.${c.category}`)}</legend>
-              <Switch
-                label={t("notif.push")}
-                isSelected={c.push}
-                onChange={(on) => set(c.category, "push", on)}
-              />
-              <Switch
-                label={t("notif.whatsapp")}
-                description={t("notif.whatsappNote")}
-                isSelected={c.whatsapp}
-                onChange={(on) => set(c.category, "whatsapp", on)}
-              />
-            </fieldset>
-          ))}
-        </div>
-      )}
-    </Sheet>
   );
 }

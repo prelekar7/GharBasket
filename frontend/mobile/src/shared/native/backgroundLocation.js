@@ -8,6 +8,34 @@ import { withPlugin } from "./platform.js";
 /** @typedef {{ at: string, lat: number, lng: number, accuracy_m: number, speed_mps: number | null, heading: number | null }} Ping */
 /** @typedef {{ kind: "denied" | "failed" }} TrackingError `denied`: no location permission, so the UI can offer Open settings. */
 
+/** @param {unknown} n */
+const finite = (n) => typeof n === "number" && Number.isFinite(n);
+
+/**
+ * A position as the API takes it (PingIn), or null when it cannot be sent. The API refuses the
+ * whole batch (422) for one value out of range, so: a bearing of 359.6° rounds to 0, not 360 (the
+ * API allows 0 to 359); a speed or bearing the phone does not know (NaN, or -1 on some phones) or
+ * above 100 m/s is sent as null; a ping without a usable position or with an accuracy outside 0 to
+ * 10 000 m is dropped (the server drops anything worse than 200 m anyway).
+ * @param {{ time: number, lat: unknown, lng: unknown, accuracy: unknown, speed: unknown, heading: unknown }} raw
+ * @returns {Ping | null}
+ */
+export function toPing({ time, lat, lng, accuracy, speed, heading }) {
+  if (!finite(lat) || !finite(lng) || !finite(accuracy)) return null;
+  const [y, x, acc] = /** @type {number[]} */ ([lat, lng, accuracy]);
+  if (Math.abs(y) > 90 || Math.abs(x) > 180 || acc < 0 || Math.round(acc) > 10_000) return null;
+  const s = /** @type {number} */ (speed);
+  const h = /** @type {number} */ (heading);
+  return {
+    at: new Date(time).toISOString(),
+    lat: y,
+    lng: x,
+    accuracy_m: Math.round(acc),
+    speed_mps: finite(speed) && s >= 0 && s <= 100 ? s : null,
+    heading: finite(heading) && h >= 0 ? Math.round(h) % 360 : null,
+  };
+}
+
 /** Metres the phone must move before the plugin reports again (the server also drops pings under 5 s apart). */
 const DISTANCE_FILTER_M = 10;
 
@@ -48,18 +76,17 @@ export function startTracking({ onPing, onError }) {
 function watchWeb(onPing) {
   if (!("geolocation" in navigator)) return () => {};
   const watch = navigator.geolocation.watchPosition(
-    ({ timestamp, coords }) =>
-      onPing({
-        at: new Date(timestamp).toISOString(),
+    ({ timestamp, coords }) => {
+      const ping = toPing({
+        time: timestamp,
         lat: coords.latitude,
         lng: coords.longitude,
-        accuracy_m: Math.round(coords.accuracy),
-        speed_mps: coords.speed ?? null,
-        heading:
-          coords.heading == null || Number.isNaN(coords.heading)
-            ? null
-            : Math.round(coords.heading),
-      }),
+        accuracy: coords.accuracy,
+        speed: coords.speed,
+        heading: coords.heading,
+      });
+      if (ping) onPing(ping);
+    },
     () => {}, // no permission or no fix: the route works without it
     { enableHighAccuracy: true, maximumAge: 5000 },
   );
@@ -88,14 +115,15 @@ function watchNative(onPing, onError) {
         if (error)
           return onError?.({ kind: error.code === "NOT_AUTHORIZED" ? "denied" : "failed" });
         if (!position) return;
-        onPing({
-          at: new Date(position.time ?? Date.now()).toISOString(),
+        const ping = toPing({
+          time: position.time ?? Date.now(),
           lat: position.latitude,
           lng: position.longitude,
-          accuracy_m: Math.round(position.accuracy),
-          speed_mps: position.speed ?? null,
-          heading: position.bearing == null ? null : Math.round(position.bearing),
+          accuracy: position.accuracy,
+          speed: position.speed,
+          heading: position.bearing,
         });
+        if (ping) onPing(ping);
       },
     );
   }).catch(() => onError?.({ kind: "failed" }));

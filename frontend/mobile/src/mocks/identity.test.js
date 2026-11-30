@@ -72,7 +72,7 @@ describe("POST /v1/households (onboarding in one call, M1)", () => {
     expect(h.members[0]).toHaveProperty("id");
     expect((await (await call("GET", "/v1/households/me")).json()).id).toBe(h.id);
     const consents = await (await call("GET", "/v1/consents")).json();
-    expect(consents).toHaveLength(5);
+    expect(consents).toHaveLength(6);
     expect(
       consents.filter((/** @type {any} */ c) => c.granted).map((/** @type {any} */ c) => c.purpose),
     ).toEqual(["service_delivery", "personalisation"]);
@@ -146,7 +146,7 @@ describe("POST /v1/households (onboarding in one call, M1)", () => {
       "service_delivery",
       "personalisation",
       "health_personalisation",
-      "marketing",
+      "whatsapp",
     ]);
     expect((await create(b)).status).toBe(201);
   });

@@ -3,7 +3,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { cleanName } from "@/features/partners/displayName.js";
 import { ApiError, request } from "@/lib/api.js";
-import { uploadFile } from "@/lib/upload.js";
+import { uploadOnce } from "@/lib/upload.js";
 
 /**
  * M8 §3.1. `next_step` says what the applicant does now; `requirements` lists the documents and
@@ -35,28 +35,32 @@ export function useMyApplication() {
   });
 }
 
-/** Apply for a partner role (POST /v1/partner-applications, M8, W7); one key per role until it succeeds. The server fills the society or hub from your household; `displayName` (2 to 40 characters) is what customers see. */
+/**
+ * Apply for a partner role (POST /v1/partner-applications, M8, W7). One key per role and name until
+ * it succeeds: a retry after a lost answer replays, and a name edited after it is another request
+ * with its own key (the same key with a different body is 422 `request.idempotency_mismatch`). The
+ * server fills the society or hub from your household; `displayName` (2 to 40 characters) is what
+ * customers see.
+ */
 export function useApply() {
   const client = useQueryClient();
   const keys = useRef(/** @type {Record<string, string>} */ ({}));
   return useMutation({
     mutationFn: (/** @type {{ kind: PartnerKind, displayName: string }} */ v) => {
-      keys.current[v.kind] ??= crypto.randomUUID();
+      const body = { kind: v.kind, display_name: cleanName(v.displayName) };
+      const id = JSON.stringify(body);
+      keys.current[id] ??= crypto.randomUUID();
       return /** @type {Promise<Application>} */ (
         request("/v1/partner-applications", {
           method: "POST",
-          body: { kind: v.kind, display_name: cleanName(v.displayName) },
-          headers: { "idempotency-key": keys.current[v.kind] },
+          body,
+          headers: { "idempotency-key": keys.current[id] },
         })
       );
     },
     onSuccess: (app) => {
       keys.current = {};
       client.setQueryData(["partner-application"], app);
-    },
-    // A refused application changes with the next try (a new name), so it gets a new key.
-    onError: (e, v) => {
-      if (e instanceof ApiError && e.status < 500) delete keys.current[v.kind];
     },
   });
 }
@@ -117,42 +121,45 @@ export function useApplicationDocuments(id) {
 
 /**
  * Add one document: the files go straight to private storage first, then the API gets only their
- * keys and the number (POST /v1/kyc-documents, M8 §3.1). One key per document type until it succeeds.
+ * keys and the number (POST /v1/kyc-documents, M8 §3.1). A retry of the same document sends the
+ * files' first keys (uploadOnce) under the same Idempotency-Key, so a lost answer replays; a changed
+ * document (another number, other files) is a new key.
  * @typedef {{ applicationId: string, docType: DocType, files: File[], idKind?: string, number?: string, ifsc?: string,
  *   accountHolder?: string, validUntil?: string, vehicleNo?: string }} NewDocument
  */
 export function useAddKycDocument() {
   const client = useQueryClient();
   const keys = useRef(/** @type {Record<string, string>} */ ({}));
+  const uploads = useRef(/** @type {WeakMap<File | Blob, Promise<string>>} */ (new WeakMap()));
   return useMutation({
     mutationFn: async (/** @type {NewDocument} */ v) => {
-      keys.current[v.docType] ??= crypto.randomUUID();
-      const fileKeys = await Promise.all(v.files.map((f) => uploadFile(f, "kyc_document")));
+      const fileKeys = await Promise.all(
+        v.files.map((f) => uploadOnce(uploads.current, f, "kyc_document")),
+      );
+      const body = {
+        application_id: v.applicationId,
+        doc_type: v.docType,
+        id_kind: v.idKind,
+        number: v.number,
+        ifsc: v.ifsc,
+        account_holder: v.accountHolder,
+        valid_until: v.validUntil,
+        vehicle_no: v.vehicleNo,
+        file_keys: fileKeys,
+      };
+      const id = JSON.stringify(body);
+      keys.current[id] ??= crypto.randomUUID();
       return /** @type {Promise<KycDocument>} */ (
         request("/v1/kyc-documents", {
           method: "POST",
-          body: {
-            application_id: v.applicationId,
-            doc_type: v.docType,
-            id_kind: v.idKind,
-            number: v.number,
-            ifsc: v.ifsc,
-            account_holder: v.accountHolder,
-            valid_until: v.validUntil,
-            vehicle_no: v.vehicleNo,
-            file_keys: fileKeys,
-          },
-          headers: { "idempotency-key": keys.current[v.docType] },
+          body,
+          headers: { "idempotency-key": keys.current[id] },
         })
       );
     },
-    onSuccess: (_d, v) => {
-      delete keys.current[v.docType];
+    onSuccess: () => {
+      keys.current = {};
       client.invalidateQueries({ queryKey: ["partner-application"] });
-    },
-    onError: (e, v) => {
-      // A refused document changes with the next try, so it gets a new key; a dropped connection keeps its own.
-      if (e instanceof ApiError && e.status < 500) delete keys.current[v.docType];
     },
   });
 }

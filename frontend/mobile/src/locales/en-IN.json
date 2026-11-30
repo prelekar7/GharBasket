@@ -1221,7 +1221,14 @@
     "quiet": "No pushes from {from} to {to}, except your box arriving.",
     "push": "On this phone",
     "whatsapp": "On WhatsApp",
-    "whatsappNote": "Needs your WhatsApp consent (Profile › Privacy)",
+    "whatsappNote": "We ask for your OK the first time",
+    "waConsent": {
+      "title": "Get updates on WhatsApp?",
+      "body": "We send your box, payment and delivery updates to your number on WhatsApp. You can turn them off here at any time.",
+      "agree": "Yes, send on WhatsApp",
+      "notNow": "Not now",
+      "failed": "We couldn’t save that. Check your internet and try again."
+    },
     "channelName": "Updates",
     "saved": "Saved",
     "cat": {

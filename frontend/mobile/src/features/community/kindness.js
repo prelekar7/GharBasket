@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, request } from "@/lib/api.js";
-import { uploadFile } from "@/lib/upload.js";
+import { uploadOnce } from "@/lib/upload.js";
 
 /**
  * M9 §3.4. `qty` is whole pieces for "each" and kilograms (0.5 steps) for "kg"; `counted` and
@@ -49,33 +49,40 @@ export function useDonations() {
 
 /**
  * Book a pickup on the van's way back (POST /v1/donations, M9): lines of { code, qty }, photo keys
- * from the presigned uploads, the drive that multiplies them, and one of the pickup dates. The key
- * is kept until it succeeds, so a retry after a dropped connection never books twice.
+ * from the presigned uploads, the drive that multiplies them, and one of the pickup dates. A retry
+ * of the same form sends the photos' first keys (uploadOnce) and the same Idempotency-Key, so a
+ * retry after a dropped connection replays and never books twice; a changed form is a new key.
  */
 export function useScheduleDonation() {
   const client = useQueryClient();
-  const key = useRef(/** @type {string | null} */ (null));
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
+  const uploads = useRef(/** @type {WeakMap<File | Blob, Promise<string>>} */ (new WeakMap()));
   return useMutation({
     mutationFn: async (
       /** @type {{ items: { code: string, qty: number }[], photos: File[], driveId?: string, pickupOn: string }} */ v,
     ) => {
-      key.current ??= crypto.randomUUID();
-      const photoKeys = await Promise.all(v.photos.map((f) => uploadFile(f, "donation_photo")));
+      const photoKeys = await Promise.all(
+        v.photos.map((f) => uploadOnce(uploads.current, f, "donation_photo")),
+      );
+      const body = {
+        items: v.items,
+        photo_keys: photoKeys,
+        drive_id: v.driveId ?? null,
+        pickup_on: v.pickupOn,
+      };
+      const id = JSON.stringify(body);
+      keys.current[id] ??= crypto.randomUUID();
       return /** @type {Promise<Donation>} */ (
         request("/v1/donations", {
           method: "POST",
-          body: {
-            items: v.items,
-            photo_keys: photoKeys,
-            drive_id: v.driveId ?? null,
-            pickup_on: v.pickupOn,
-          },
-          headers: { "idempotency-key": key.current },
+          body,
+          headers: { "idempotency-key": keys.current[id] },
         })
       );
     },
     onSuccess: () => {
-      key.current = null;
+      keys.current = {};
+      uploads.current = new WeakMap();
       client.invalidateQueries({ queryKey: ["donations"] });
       client.invalidateQueries({ queryKey: ["drives"] });
     },

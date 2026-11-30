@@ -12,6 +12,7 @@ export const PURPOSES = [
   "health_personalisation",
   "marketing",
   "research_anonymised",
+  "whatsapp",
 ];
 
 /**

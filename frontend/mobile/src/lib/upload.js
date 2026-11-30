@@ -60,3 +60,21 @@ export async function uploadFile(original, purpose = "order_issue_photo") {
   if (!res.ok) throw new Error(`upload ${res.status}`);
   return key;
 }
+
+/**
+ * Uploads a file once per cache: a retry of the same form sends the keys of the first upload, so
+ * the body is the same as the first try and the kept Idempotency-Key replays it (a new upload gives
+ * new keys, and the same key with a different body is 422 `request.idempotency_mismatch`). A failed
+ * upload is forgotten, so the next try uploads again. Make a new cache once the form succeeds.
+ * @param {WeakMap<File | Blob, Promise<string>>} cache @param {File | Blob} file @param {UploadPurpose} purpose
+ * @returns {Promise<string>}
+ */
+export function uploadOnce(cache, file, purpose) {
+  let key = cache.get(file);
+  if (!key) {
+    key = uploadFile(file, purpose);
+    key.catch(() => cache.delete(file));
+    cache.set(file, key);
+  }
+  return key;
+}

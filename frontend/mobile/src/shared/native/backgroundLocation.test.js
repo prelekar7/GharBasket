@@ -122,6 +122,36 @@ describe("startTracking in the Android app", () => {
   });
 });
 
+describe("toPing (the API's PingIn bounds)", () => {
+  const raw = { time: 0, lat: 19, lng: 73, accuracy: 9, speed: 3, heading: 90 };
+  it("rounds a bearing just under 360 to 0, never 360", async () => {
+    const { toPing } = await load(false);
+    expect(toPing({ ...raw, heading: 359.6 })?.heading).toBe(0);
+    expect(toPing({ ...raw, heading: 359.4 })?.heading).toBe(359);
+  });
+
+  it("sends unknown or impossible speed and bearing as null", async () => {
+    const { toPing } = await load(false);
+    expect(toPing({ ...raw, speed: -1, heading: -1 })).toMatchObject({
+      speed_mps: null,
+      heading: null,
+    });
+    expect(toPing({ ...raw, speed: 150, heading: Number.NaN })).toMatchObject({
+      speed_mps: null,
+      heading: null,
+    });
+  });
+
+  it("drops a ping without a usable position or accuracy", async () => {
+    const { toPing } = await load(false);
+    expect(toPing({ ...raw, accuracy: 10_000.6 })).toBeNull();
+    expect(toPing({ ...raw, accuracy: Number.NaN })).toBeNull();
+    expect(toPing({ ...raw, lat: 91 })).toBeNull();
+    expect(toPing({ ...raw, lng: Number.POSITIVE_INFINITY })).toBeNull();
+    expect(toPing({ ...raw, accuracy: 10_000 })?.accuracy_m).toBe(10_000);
+  });
+});
+
 describe("startTracking on the web", () => {
   it("uses navigator.geolocation and never touches the plugin", async () => {
     /** @type {{ fix: ((p: object) => void) | null }} */

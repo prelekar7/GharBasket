@@ -68,7 +68,12 @@ export function fieldError(problem, name) {
   return problem.errors.find((e) => e.loc.at(-1) === name)?.message;
 }
 
-/** @typedef {{ method?: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal }} RequestOptions */
+/**
+ * `role`: the X-Active-Role to send instead of the current one. The outbox replays an action under
+ * the role it was saved under: the server checks only the role in the header (permissions.py), so
+ * a captain's handover replayed after she switched to customer would be refused for good.
+ * @typedef {{ method?: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal, role?: string | null }} RequestOptions
+ */
 
 /** @type {string | null} */
 let activeRole = null;
@@ -76,6 +81,8 @@ let activeRole = null;
 export function setActiveRoleHeader(/** @type {string | null} */ value) {
   activeRole = value;
 }
+/** The X-Active-Role value calls are sent with now, or null. */
+export const activeRoleHeader = () => activeRole;
 
 let onExpired = () => {};
 /** Called once a refresh has failed, so the app can show login. */
@@ -86,12 +93,13 @@ export function onSessionExpired(/** @type {() => void} */ fn) {
 /**
  * The sign-in headers of every call: the active role, and the Bearer token (native) or the web
  * client marker. Exported for the rider's background pings, which go through CapacitorHttp.
+ * @param {string | null} [role] the X-Active-Role to send, the current one by default
  * @returns {Record<string, string>}
  */
-export function authHeaders() {
+export function authHeaders(role = activeRole) {
   /** @type {Record<string, string>} */
   const headers = {};
-  if (activeRole) headers["x-active-role"] = activeRole;
+  if (role) headers["x-active-role"] = role;
   if (NATIVE) {
     if (tokens.access) headers.authorization = `Bearer ${tokens.access}`;
   } else {
@@ -104,11 +112,11 @@ export function authHeaders() {
  * @param {string} path
  * @param {RequestOptions} [init]
  */
-async function send(path, { method = "GET", body, headers: extra, signal } = {}) {
+async function send(path, { method = "GET", body, headers: extra, signal, role } = {}) {
   /** @type {Record<string, string>} */
   const headers = { accept: "application/json", "accept-language": i18n.language, ...extra };
   if (body !== undefined) headers["content-type"] = "application/json";
-  Object.assign(headers, authHeaders());
+  Object.assign(headers, authHeaders(role ?? activeRole));
   const request = new Request(new URL(BASE + path, location.href), {
     method,
     headers,

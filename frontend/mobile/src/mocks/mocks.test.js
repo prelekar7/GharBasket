@@ -1210,6 +1210,13 @@ describe("notifications inbox and preferences (M11)", () => {
       ...c,
       whatsapp: c.category === "delivery",
     }));
+    // WhatsApp needs the M1 `whatsapp` consent first (M11 §3.1).
+    const refused = await call("PUT", "/v1/notifications/preferences", { ...prefs, categories });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe("notifications.whatsapp_consent_required");
+    await call("GET", "/v1/households/me");
+    const consent = { purpose: "whatsapp", version: "v1", granted: true };
+    expect((await call("POST", "/v1/consents", consent)).status).toBe(200);
     const saved = await (
       await call("PUT", "/v1/notifications/preferences", {
         ...prefs,

@@ -12,7 +12,7 @@ vi.mock("@/lib/api.js", async (importOriginal) => {
   };
 });
 
-const { ApiError } = await import("@/lib/api.js");
+const { ApiError, setActiveRoleHeader } = await import("@/lib/api.js");
 const {
   db,
   dismissAllFailed,
@@ -236,6 +236,32 @@ describe("outbox", () => {
     online = true;
     await flush();
     expect(request.mock.calls[0][1].headers["idempotency-key"]).toBe(used);
+  });
+
+  it("replays an action under the role it was saved under, not the one active now", async () => {
+    request.mockResolvedValue({});
+    setActiveRoleHeader("captain:soc-1");
+    await save({ path: "/v1/stops/s1/handover" });
+    setActiveRoleHeader("customer"); // she switched roles before the network came back
+    await flush();
+    expect(request.mock.calls[0][1].role).toBe("captain:soc-1");
+    setActiveRoleHeader(null);
+  });
+
+  it("sends an item saved before roles were stored under the current role", async () => {
+    request.mockResolvedValue({});
+    await db.table("outbox").add({
+      key: "k-old",
+      method: "POST",
+      path: "/v1/stops/s1/handover",
+      body: {},
+      target: "stops/s1",
+      createdAt: Date.now(),
+      status: "waiting",
+      attempts: 0,
+    });
+    await flush();
+    expect(request.mock.calls[0][1]).not.toHaveProperty("role");
   });
 
   it("lets the person dismiss failed actions", async () => {
