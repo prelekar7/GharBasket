@@ -63,6 +63,7 @@ import { Route as AuthRiderIndexRouteImport } from "./routes/_auth/rider/index"
 import { Route as AuthRiderEarningsRouteImport } from "./routes/_auth/rider/earnings"
 import { Route as AuthRiderPickupsRouteImport } from "./routes/_auth/rider/pickups"
 import { Route as AuthRiderStopRouteImport } from "./routes/_auth/rider/stop"
+import { Route as AuthCustomerKindnessHistoryRouteImport } from "./routes/_auth/_customer/kindness_.history"
 import { Route as AuthCustomerKindnessImpactRouteImport } from "./routes/_auth/_customer/kindness_.impact"
 import { Route as AuthCustomerPartnerDocumentsRouteImport } from "./routes/_auth/_customer/partner_.documents"
 import { Route as AuthCustomerSocietySocietyIdRouteImport } from "./routes/_auth/_customer/society.$societyId"
@@ -344,6 +345,12 @@ const AuthRiderStopRoute = AuthRiderStopRouteImport.update({
   path: "/stop",
   getParentRoute: () => AuthRiderRoute,
 })
+const AuthCustomerKindnessHistoryRoute =
+  AuthCustomerKindnessHistoryRouteImport.update({
+    id: "/kindness_/history",
+    path: "/kindness/history",
+    getParentRoute: () => AuthCustomerRoute,
+  })
 const AuthCustomerKindnessImpactRoute =
   AuthCustomerKindnessImpactRouteImport.update({
     id: "/kindness_/impact",
@@ -420,6 +427,7 @@ const AuthCustomerRouteChildren = {
   AuthCustomerProfileRoute: AuthCustomerProfileRoute,
   AuthCustomerWalletRoute: AuthCustomerWalletRoute,
   AuthCustomerWeekRoute: AuthCustomerWeekRoute,
+  AuthCustomerKindnessHistoryRoute: AuthCustomerKindnessHistoryRoute,
   AuthCustomerKindnessImpactRoute: AuthCustomerKindnessImpactRoute,
   AuthCustomerPartnerDocumentsRoute: AuthCustomerPartnerDocumentsRoute,
   AuthCustomerSocietySocietyIdRoute: AuthCustomerSocietySocietyIdRoute,

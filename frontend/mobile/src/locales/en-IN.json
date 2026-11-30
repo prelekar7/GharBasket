@@ -566,7 +566,19 @@
     "noCycleBody": "Autopilot plans each week three days before delivery. When it’s ready, it shows up here to check and approve.",
     "atSociety": "At your society",
     "failed": "That didn’t go through. Please try again.",
-    "payingStill": "The payment is still being processed. This week will update as soon as it clears."
+    "payingStill": "The payment is still being processed. This week will update as soon as it clears.",
+    "failedBodyCovered": "Your wallet has {wallet}, enough for this {total} box. Pay now to keep {day}’s delivery. If it isn’t paid by {time} tonight, this week’s box is cancelled and nothing is charged.",
+    "payFromWallet": "Pay {amount} from wallet",
+    "payTitle": "Pay {amount} from your wallet?",
+    "payBody": "Your wallet goes from {from} to {to}. The box stays booked for {day} and nothing more is charged.",
+    "payConfirm": "Pay {amount}",
+    "payErrors": {
+      "short": "Your wallet is short for this box now. Top up and try again.",
+      "gone": "This box can’t be paid any more. The week has been updated.",
+      "late": "The time to pay has passed, so this week’s box is cancelled. Nothing was charged.",
+      "offline": "No internet, so nothing was charged. Check your connection and try again.",
+      "generic": "The payment didn’t go through. Please try again."
+    }
   },
   "slots": {
     "change": "Change time",
@@ -946,7 +958,35 @@
     "emptyTitle": "Nothing given yet",
     "emptyBody": "Your first pickup fills the gullak once the hub has checked the items.",
     "unitKg": "kg",
-    "noPickupDay": "No pickup day in your society yet"
+    "noPickupDay": "No pickup day in your society yet",
+    "more": "More about your gullak",
+    "entries": {
+      "link": "Points history",
+      "title": "Points history",
+      "note": "Points earned, used and expired, newest first.",
+      "fromDonation": "Earned from your donation",
+      "earned": "Points earned",
+      "expired": "Points expired",
+      "donated": "Given as a meal for a child",
+      "generic": "Kindness points",
+      "detailExpires": "{day} · use by {date}",
+      "emptyTitle": "No points yet",
+      "emptyBody": "Points show up here once the hub has checked what you gave.",
+      "more": "Show more"
+    },
+    "cancel": {
+      "button": "Cancel pickup",
+      "title": "Cancel the pickup on {day}?",
+      "body": "{items} won’t be collected. You can book a new pickup any time.",
+      "confirm": "Cancel pickup",
+      "keep": "Keep it",
+      "done": "Pickup cancelled.",
+      "errors": {
+        "too_late": "The van has already collected this one, so it can’t be cancelled.",
+        "offline": "No internet, so the pickup is still booked. Try again.",
+        "generic": "We couldn’t cancel the pickup. Please try again."
+      }
+    }
   },
   "partner": {
     "title": "Become a partner",

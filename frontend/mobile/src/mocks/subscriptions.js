@@ -4,7 +4,7 @@
 // Edits, approve and skip are PR #102 and not shipped; they follow the spec's documented shapes.
 // Data the API has nowhere (a home kitchen's tiffin on a day) is its own proposed endpoint.
 import { HttpResponse, http } from "msw";
-import { chargeBox } from "./billing.js";
+import { chargeBox, walletBalance } from "./billing.js";
 import { PRODUCTS } from "./catalog.js";
 import { bookedTiffins, menuDishes, TIFFIN_OFFER, tiffinMenuId } from "./orders.js";
 import { HUB_ID, SOCIETY_ID } from "./packer.js";
@@ -555,8 +555,12 @@ const transition = (/** @type {keyof typeof FROM} */ action) =>
 
 /** The failed box order of the payment-failed week (OrderSummaryOut, M4), or null. */
 function failedOrder() {
+  return loadState().status === "payment_failed" ? boxOrder() : null;
+}
+
+/** The week's box order as it stands in the payment-failed scenario (what pay answers, once locked). */
+function boxOrder() {
   const state = loadState();
-  if (state.status !== "payment_failed") return null;
   const c = cycle("en");
   return {
     id: uid("order-box-2026-10-06"),
@@ -768,6 +772,33 @@ export const subscriptionHandlers = [
     retryDebit();
     const order = failedOrder();
     return HttpResponse.json({ items: order ? [order] : [], next_cursor: null });
+  }),
+
+  // POST /v1/orders/{id}/pay (M4 §3.4, Idempotency-Key): the cut-off's debit, run again for a
+  // payment_failed order. 200 OrderOut locked (also for an order a top-up already locked); 409
+  // billing.insufficient_balance with the balance and what is needed, the order staying failed.
+  http.post("*/v1/orders/:id/pay", ({ request, params }) => {
+    if (params.id !== uid("order-box-2026-10-06")) return;
+    if (!request.headers.get("idempotency-key"))
+      return problem(400, "request.idempotency_key_required", "Idempotency-Key header is required");
+    const state = loadState();
+    const order = failedOrder();
+    if (!order) {
+      if (state.status !== "locked")
+        return problem(409, "orders.not_payable", "This box can't be paid now");
+      return HttpResponse.json({ ...boxOrder(), status: "locked" });
+    }
+    if (!chargeBox(order.total_paise, order.delivery_date))
+      return problem(409, "billing.insufficient_balance", "Your wallet is short for this box", {
+        balance_paise: walletBalance(),
+        needed_paise: order.total_paise,
+      });
+    saveState({ ...state, status: "locked" });
+    return HttpResponse.json({
+      ...order,
+      status: "locked",
+      locked_at: new Date().toISOString(),
+    });
   }),
 
   // @proposal (not in the contract yet) POST /v1/orders/{id}/cancel while payment_failed: lets the

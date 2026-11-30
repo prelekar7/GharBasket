@@ -284,6 +284,32 @@ export function useCancelBox() {
 }
 
 /**
+ * Pay a `payment_failed` box from the wallet during the grace period (POST /v1/orders/{id}/pay,
+ * M4 §3.4). It moves money, so it carries an Idempotency-Key, kept for the order until the API
+ * answers (a lost answer retried replays instead of paying twice), and dropped after any answer
+ * below 500. An order a top-up already locked answers 200 as it is.
+ */
+export function usePayBox() {
+  const client = useQueryClient();
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
+  return useMutation({
+    mutationFn: (/** @type {BoxOrder} */ order) => {
+      keys.current[order.id] ??= crypto.randomUUID();
+      return request(`/v1/orders/${order.id}/pay`, {
+        method: "POST",
+        headers: { "idempotency-key": keys.current[order.id] },
+      });
+    },
+    onSettled: (_d, e, order) => {
+      if (!e || (e instanceof ApiError && e.status < 500)) delete keys.current[order.id];
+      client.invalidateQueries({ queryKey: ["orders"] });
+      client.invalidateQueries({ queryKey: ["cycle"] });
+      client.invalidateQueries({ queryKey: ["wallet"] });
+    },
+  });
+}
+
+/**
  * @typedef {{ month: string, budget_paise: number | null, spent_paise: number, remaining_paise: number }} BudgetLock
  * budget_paise is null while Budget Lock is off: the API answers 404 `subscriptions.no_budget_lock`
  * for a month with none, and the screens read that as "off" (spent is then unknown, shown as 0).

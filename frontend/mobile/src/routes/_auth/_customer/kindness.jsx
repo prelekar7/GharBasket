@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Chip,
+  Dialog,
   EmptyState,
   GullakCoin,
   QtyStepper,
@@ -16,7 +17,10 @@ import { ScreenError } from "@/components/ScreenError.jsx";
 import { KindnessGullak } from "@/features/billing/KindnessGullak.jsx";
 import { useKindness } from "@/features/billing/queries.js";
 import {
+  canCancelDonation,
+  cancelDonationErrorKey,
   describeItems,
+  useCancelDonation,
   useDonations,
   useDrives,
   usePointRates,
@@ -41,6 +45,11 @@ function Kindness() {
   const rates = usePointRates();
   const donations = useDonations();
   const schedule = useScheduleDonation();
+  const cancel = useCancelDonation();
+  // The pickup the person is about to cancel, while the confirm is open.
+  const [cancelling, setCancelling] = useState(
+    /** @type {import("@/features/community/kindness.js").Donation | null} */ (null),
+  );
   // What is being given: code → quantity (kg for clothes and utensils, pieces for the rest).
   const [picked, setPicked] = useState(/** @type {Record<string, number>} */ ({}));
   const [photos, setPhotos] = useState(/** @type {File[]} */ ([]));
@@ -113,15 +122,26 @@ function Kindness() {
             })
           : t("kindness.pointsNoteNoExpiry")}
       </p>
-      <Link
-        to="/kindness/impact"
-        className="-mt-1 flex min-h-12 items-center justify-between gap-3 border-y border-line outline-none focus-visible:shadow-focus"
-      >
-        <span>{t("impact.link")}</span>
-        <span aria-hidden className="text-fg-secondary">
-          ›
-        </span>
-      </Link>
+      <nav aria-label={t("kindness.more")} className="-mt-1 flex flex-col border-y border-line">
+        <Link
+          to="/kindness/history"
+          className="flex min-h-12 items-center justify-between gap-3 border-b border-line outline-none focus-visible:shadow-focus"
+        >
+          <span>{t("kindness.entries.link")}</span>
+          <span aria-hidden className="text-fg-secondary">
+            ›
+          </span>
+        </Link>
+        <Link
+          to="/kindness/impact"
+          className="flex min-h-12 items-center justify-between gap-3 outline-none focus-visible:shadow-focus"
+        >
+          <span>{t("impact.link")}</span>
+          <span aria-hidden className="text-fg-secondary">
+            ›
+          </span>
+        </Link>
+      </nav>
       <section className="flex flex-col gap-2.5 rounded-md bg-surface px-4 py-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong>{t("kindness.give")}</strong>
@@ -243,24 +263,51 @@ function Kindness() {
       {donations.data.items.length > 0 && (
         <ul aria-label={t("kindness.history")}>
           {donations.data.items.map((d) => (
-            <li
-              key={d.id}
-              className="flex items-baseline justify-between gap-3 border-b border-line py-2.5 text-sm leading-5"
-            >
-              <span>
-                {describe(d)} ·{" "}
-                {t(`kindness.status.${d.status}`, {
-                  day: day(d.pickup_on),
-                  defaultValue: d.status,
-                })}
-              </span>
-              {d.points_awarded != null && (
-                <strong className="tabular-nums">+{d.points_awarded}</strong>
+            <li key={d.id} className="flex flex-col border-b border-line py-2.5 text-sm leading-5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span>
+                  {describe(d)} ·{" "}
+                  {t(`kindness.status.${d.status}`, {
+                    day: day(d.pickup_on),
+                    defaultValue: d.status,
+                  })}
+                </span>
+                {d.points_awarded != null && (
+                  <strong className="tabular-nums">+{d.points_awarded}</strong>
+                )}
+              </div>
+              {canCancelDonation(d) && (
+                <div className="-mb-1.5 flex">
+                  <Button variant="quiet" onPress={() => setCancelling(d)}>
+                    {t("kindness.cancel.button")}
+                  </Button>
+                </div>
               )}
             </li>
           ))}
         </ul>
       )}
+      <Dialog
+        isOpen={!!cancelling}
+        onOpenChange={(open) => {
+          if (!open) setCancelling(null);
+        }}
+        title={t("kindness.cancel.title", { day: cancelling ? day(cancelling.pickup_on) : "" })}
+        confirmLabel={t("kindness.cancel.confirm")}
+        cancelLabel={t("kindness.cancel.keep")}
+        tone="danger"
+        onConfirm={() => {
+          const d = cancelling;
+          if (!d) return;
+          cancel.mutate(d, {
+            onSuccess: () => toast(t("kindness.cancel.done")),
+            onError: (e) =>
+              toast(t(`kindness.cancel.errors.${cancelDonationErrorKey(e, navigator.onLine)}`)),
+          });
+        }}
+      >
+        {cancelling ? t("kindness.cancel.body", { items: describe(cancelling) }) : null}
+      </Dialog>
     </div>
   );
 }

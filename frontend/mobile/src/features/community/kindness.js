@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { request } from "@/lib/api.js";
+import { ApiError, request } from "@/lib/api.js";
 import { uploadFile } from "@/lib/upload.js";
 
 /**
@@ -76,6 +76,45 @@ export function useScheduleDonation() {
     },
     onSuccess: () => {
       key.current = null;
+      client.invalidateQueries({ queryKey: ["donations"] });
+      client.invalidateQueries({ queryKey: ["drives"] });
+    },
+  });
+}
+
+/** A pickup can be cancelled only while it is still scheduled (M9 §3.4: later is 409 `community.donation_not_cancellable`). @param {Pick<Donation, "status">} d */
+export const canCancelDonation = (d) => d.status === "scheduled";
+
+/**
+ * The `kindness.cancel.errors.*` key for a failed cancel: 409 means the van has already collected
+ * it (or it was cancelled meanwhile); no answer at all means nothing changed.
+ * @param {unknown} e @param {boolean} [online] `navigator.onLine`
+ * @returns {"offline" | "too_late" | "generic"}
+ */
+export function cancelDonationErrorKey(e, online = true) {
+  if (!(e instanceof ApiError)) return !online || e instanceof TypeError ? "offline" : "generic";
+  return e.code === "community.donation_not_cancellable" ? "too_late" : "generic";
+}
+
+/**
+ * Cancel a scheduled pickup (POST /v1/donations/{id}/cancel, M9 §3.4). The Idempotency-Key is kept
+ * for the donation until the API answers (below 500), so a retry after a lost answer replays.
+ */
+export function useCancelDonation() {
+  const client = useQueryClient();
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
+  return useMutation({
+    mutationFn: (/** @type {Pick<Donation, "id">} */ d) => {
+      keys.current[d.id] ??= crypto.randomUUID();
+      return /** @type {Promise<Donation>} */ (
+        request(`/v1/donations/${d.id}/cancel`, {
+          method: "POST",
+          headers: { "idempotency-key": keys.current[d.id] },
+        })
+      );
+    },
+    onSettled: (_d, e, d) => {
+      if (!e || (e instanceof ApiError && e.status < 500)) delete keys.current[d.id];
       client.invalidateQueries({ queryKey: ["donations"] });
       client.invalidateQueries({ queryKey: ["drives"] });
     },

@@ -172,6 +172,35 @@ describe("weekly cycle lifecycle", () => {
     expect(c.status).toBe("cancelled");
     expect((await act("skip", 2)).status).toBe(409);
   });
+
+  it("pays a failed box from the wallet: 409 while short, then locked, and again as it is (M4 §3.4)", async () => {
+    const { seedShortWallet } = await import("./billing.js");
+    const { seedPaymentFailed, uid } = await import("./subscriptions.js");
+    seedShortWallet();
+    seedPaymentFailed();
+    const path = `/v1/orders/${uid("order-box-2026-10-06")}/pay`;
+    const noKey = await mockFetch(new Request(`http://localhost${path}`, { method: "POST" }));
+    expect((await noKey.json()).code).toBe("request.idempotency_key_required");
+    const short = await post(path, {}, "pay-1");
+    expect(short.status).toBe(409);
+    expect(await short.json()).toMatchObject({
+      code: "billing.insufficient_balance",
+      balance_paise: 41000,
+      needed_paise: 69000,
+    });
+    const s = JSON.parse(localStorage.getItem("gb-mock-billing") ?? "{}");
+    localStorage.setItem("gb-mock-billing", JSON.stringify({ ...s, balance_paise: 80000 }));
+    const paid = await post(path, {}, "pay-2");
+    expect(paid.status).toBe(200);
+    expect((await paid.json()).status).toBe("locked");
+    expect(JSON.parse(localStorage.getItem("gb-mock-billing") ?? "{}").balance_paise).toBe(11000);
+    // Already locked: the same answer, and the wallet is not charged twice.
+    expect((await (await post(path, {}, "pay-3")).json()).status).toBe("locked");
+    expect(JSON.parse(localStorage.getItem("gb-mock-billing") ?? "{}").balance_paise).toBe(11000);
+    expect(
+      (await (await mockFetch(new Request("http://localhost/v1/cycles/current"))).json()).status,
+    ).toBe("locked");
+  });
 });
 
 describe("week day: meal swap and tiffin", () => {
