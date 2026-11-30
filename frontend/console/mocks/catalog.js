@@ -209,6 +209,28 @@ function match(p, q) {
 const UNITS = ["g", "kg", "ml", "l", "piece", "bunch", "pack"];
 const KINDS = ["veg", "fruit", "staple", "kit"];
 
+/**
+ * The audit trail of one product, newest first (what `GET /v1/admin/products/{id}/history` reads). It starts
+ * with the creation, made by an admin on the day the catalog was seeded.
+ * @param {string} id
+ * @returns {{ at: string, by: { id: string, name: string | null } | null, action: string, changed: Record<string, { from: unknown, to: unknown }> }[]}
+ */
+function historyOf(id) {
+  const trails = mockStore("product-history", () => new Map());
+  if (!trails.has(id)) {
+    const p = catalogStore().products.find((x) => x.id === id);
+    trails.set(id, [
+      {
+        at: "2026-09-10T08:30:00Z",
+        by: { id: mockUuid("a100", 1), name: "Neha Iyer" },
+        action: "catalog.product_created",
+        changed: p ? { names: { from: null, to: p.names }, step: { from: null, to: p.step } } : {},
+      },
+    ]);
+  }
+  return trails.get(id);
+}
+
 /** The editable record of the admin product screen (M2 §3.1 POST/PATCH /v1/admin/products). @param {Product} p */
 function adminProduct(p) {
   const { priceValidFrom } = catalogStore();
@@ -373,16 +395,49 @@ export const catalogHandlers = [
       : problem(404, "catalog.product_not_found", "No such product");
   }),
 
+  // GET /v1/admin/products/{id}/history (M2 §3.3, admin and hub_manager) → { items: [HistoryEntry] }, newest
+  // first, at most 100: who changed what, from the audit log. Every product starts with its creation; each
+  // PATCH adds one entry holding the fields that changed, `{ from, to }`.
+  http.get("*/v1/admin/products/:id/history", ({ request, params }) => {
+    const role = roleOf(request);
+    if (role !== "admin" && role !== "hub_manager") return forbidden();
+    const p = catalogStore().products.find((x) => x.id === params.id);
+    if (!p) return problem(404, "catalog.product_not_found", "No such product");
+    return HttpResponse.json({ items: historyOf(p.id).slice(0, 100) });
+  }),
+
   // PATCH /v1/admin/products/{id} (listed in M2 §3, not shipped; the body is a @proposal): any editable field; the Idempotency-Key makes a retry safe.
   http.patch("*/v1/admin/products/:id", ({ request, params }) =>
     idempotent(request, (body) => {
       if (roleOf(request) !== "admin") return forbidden();
       const p = catalogStore().products.find((x) => x.id === params.id);
       if (!p) return problem(404, "catalog.product_not_found", "No such product");
-      const { errors, value } = validateProduct({ ...adminProduct(p), ...body });
+      const before = adminProduct(p);
+      const { errors, value } = validateProduct({ ...before, ...body });
       if (!value) return invalid(errors);
       Object.assign(p, value);
-      return HttpResponse.json(adminProduct(p));
+      const after = adminProduct(p);
+      /** @type {Record<string, { from: unknown, to: unknown }>} */
+      const changed = {};
+      for (const key of /** @type {const} */ ([
+        "names",
+        "synonyms",
+        "category",
+        "step",
+        "shelf_life_h",
+        "tags",
+        "active",
+      ]))
+        if (JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+          changed[key] = { from: before[key], to: after[key] };
+      if (Object.keys(changed).length)
+        historyOf(p.id).unshift({
+          at: new Date().toISOString(),
+          by: { id: mockUuid("a100", 1), name: "Neha Iyer" },
+          action: "catalog.product_updated",
+          changed,
+        });
+      return HttpResponse.json(after);
     }),
   ),
 
