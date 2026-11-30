@@ -42,6 +42,9 @@ export const NAV = [
       { href: "/catalog/[id]", label: "Product", hidden: true, ready: true },
       { href: "/recipes", label: "Recipes", ready: true, roles: RECIPE_READERS },
       { href: "/recipes/[id]", label: "Recipe", hidden: true, ready: true, roles: RECIPE_READERS },
+      { href: "/kits", label: "Kits", ready: true, roles: RECIPE_READERS },
+      { href: "/kits/new", label: "New kit", hidden: true, ready: true, roles: ["admin"] },
+      { href: "/kits/[id]", label: "Kit", hidden: true, ready: true, roles: RECIPE_READERS },
       { href: "/prices", label: "Prices", ready: true, key: "p", roles: PRICE_READERS },
       {
         href: "/prices/publish",
