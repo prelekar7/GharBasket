@@ -6,16 +6,18 @@ import { useRef, useState, useTransition } from "react";
 import { PageHeader, Panel } from "@/components/PageHeader.jsx";
 import { Toasts } from "@/components/Toasts.jsx";
 import { addNgo, createDrive } from "./actions.js";
+import { NgoEditSheet, RateSheet } from "./EditSheets.jsx";
 
 /**
  * GET /v1/drives, GET /v1/point-rates and GET /v1/ngos (M9 sections 3.4 and 3.5).
  * @typedef {{ id: string, code: string, name: string, description: string | null, scope: string,
  *   codes: string[], multiplier: number, starts_on: string, ends_on: string,
  *   state: "upcoming" | "running" | "ended" | "cancelled", ngo: { id: string, name: string } | null,
- *   goal_items: number | null, progress: { pledged: number, verified: number } }} Drive
+ *   goal_items: number | null, progress: { pledged: number, verified: number }, version: number }} Drive
  * @typedef {{ code: string, label: string, unit: "kg" | "each", points: number, max_qty: number }} PointRate
  * @typedef {{ id: string, name: string, kind: string, verified: boolean, status: "active" | "paused",
- *   note: string | null, coordinator: { name: string, phone_e164: string } | null }} Ngo
+ *   note: string | null, coordinator: { name: string, phone_e164: string } | null, version: number,
+ *   registration_ref: string | null, accepts: ("items" | "food" | "meals")[] }} Ngo
  * @typedef {import("@/lib/types.js").Column} Column
  */
 
@@ -87,10 +89,30 @@ const times = (m) => `${m}×`;
 const itemsText = (d) =>
   d.goal_items ? `${d.progress.verified} of ${d.goal_items}` : String(d.progress.verified);
 
-/** @param {{ drives: Drive[], rates: PointRate[], ngos: Ngo[], role: string | null, hubId: string }} props */
-export function DrivesView({ drives, rates, ngos, role, hubId }) {
+/**
+ * What a table link opens for editing: `#edit-<kind>-<id>`, so the name is a real link that works from the keyboard.
+ * @param {"rate" | "ngo"} kind @param {string} id
+ */
+const editLink = (kind, id) => `#edit-${kind}-${id}`;
+
+/**
+ * @param {{ drives: Drive[], rates: PointRate[], labels: Record<string, { hi: string, mr: string }>, ngos: Ngo[],
+ *   role: string | null, hubId: string }} props
+ */
+export function DrivesView({ drives, rates, labels, ngos, role, hubId }) {
   const [driveOpen, setDriveOpen] = useState(false);
   const [ngoOpen, setNgoOpen] = useState(false);
+  const [editing, setEditing] = useState(/** @type {{ kind: string, id: string } | null} */ (null));
+  const isAdmin = role === "admin";
+
+  /** Edit links change nothing in the URL; open the sheet instead. @param {import("react").MouseEvent} e */
+  const intercept = (e) => {
+    const link = e.target instanceof Element ? e.target.closest('a[href^="#edit-"]') : null;
+    if (!link) return;
+    e.preventDefault();
+    const [, kind, ...id] = (link.getAttribute("href") ?? "").slice(1).split("-");
+    setEditing({ kind, id: id.join("-") });
+  };
   const running = drives.find((d) => d.state === "running");
   // The worked example of the footer, from the live rates: a school bag and 3 kg of clothes.
   const bag = rates.find((r) => r.code === "school_bag");
@@ -107,7 +129,12 @@ export function DrivesView({ drives, rates, ngos, role, hubId }) {
         checks them, and the NGO records where they went.
       </PageHeader>
       <Toasts />
-      <div className="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: delegates clicks of the edit links inside the tables */}
+      <div
+        className="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
+        onClick={intercept}
+        onKeyDown={undefined}
+      >
         <div className="flex min-w-0 flex-col gap-4">
           <Panel
             title="Drives"
@@ -119,7 +146,11 @@ export function DrivesView({ drives, rates, ngos, role, hubId }) {
               columns={DRIVE_COLUMNS}
               rows={drives.map((d) => ({
                 id: d.id,
-                name: { text: d.name, sub: d.description, strong: true },
+                name: {
+                  text: d.name,
+                  sub: d.description,
+                  strong: true,
+                },
                 dates: range(d.starts_on, d.ends_on),
                 mult: times(d.multiplier),
                 items: itemsText(d),
@@ -135,7 +166,9 @@ export function DrivesView({ drives, rates, ngos, role, hubId }) {
               columns={RATE_COLUMNS}
               rows={rates.map((r) => ({
                 id: r.code,
-                item: r.label,
+                item: isAdmin
+                  ? { text: r.label, strong: true, href: editLink("rate", r.code) }
+                  : r.label,
                 unit: r.unit === "kg" ? "per kg" : "each",
                 pts: r.points,
               }))}
@@ -150,7 +183,12 @@ export function DrivesView({ drives, rates, ngos, role, hubId }) {
             columns={NGO_COLUMNS}
             rows={ngos.map((n) => ({
               id: n.id,
-              name: { text: n.name, sub: n.note ?? undefined, strong: true },
+              name: {
+                text: n.name,
+                sub: n.note ?? undefined,
+                strong: true,
+                href: isAdmin ? editLink("ngo", n.id) : undefined,
+              },
               contact: n.coordinator?.name ?? "—",
               state: {
                 badge:
@@ -182,6 +220,21 @@ export function DrivesView({ drives, rates, ngos, role, hubId }) {
         codes={rates.map((r) => r.code)}
       />
       <NgoSheet open={ngoOpen} onOpenChange={setNgoOpen} hubId={hubId} />
+      {(() => {
+        const close = () => setEditing(null);
+        const rate = editing?.kind === "rate" ? rates.find((r) => r.code === editing.id) : null;
+        const ngo = editing?.kind === "ngo" ? ngos.find((n) => n.id === editing.id) : null;
+        if (rate)
+          return (
+            <RateSheet
+              key={rate.code}
+              rate={rate}
+              labels={labels[rate.code] ?? { hi: rate.label, mr: rate.label }}
+              onClose={close}
+            />
+          );
+        return ngo ? <NgoEditSheet key={ngo.id} ngo={ngo} onClose={close} /> : null;
+      })()}
     </>
   );
 }
