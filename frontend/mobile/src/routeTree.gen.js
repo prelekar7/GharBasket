@@ -42,6 +42,7 @@ import { Route as AuthCaptainScanRouteImport } from "./routes/_auth/captain/scan
 import { Route as AuthKitchenIndexRouteImport } from "./routes/_auth/kitchen/index"
 import { Route as AuthKitchenEarningsRouteImport } from "./routes/_auth/kitchen/earnings"
 import { Route as AuthKitchenMenuRouteImport } from "./routes/_auth/kitchen/menu"
+import { Route as AuthKitchenMenusRouteImport } from "./routes/_auth/kitchen/menus"
 import { Route as AuthKitchenPrepRouteImport } from "./routes/_auth/kitchen/prep"
 import { Route as AuthKitchenTrainingRouteImport } from "./routes/_auth/kitchen/training"
 import { Route as AuthOnboardingBudgetRouteImport } from "./routes/_auth/onboarding/budget"
@@ -238,6 +239,11 @@ const AuthKitchenEarningsRoute = AuthKitchenEarningsRouteImport.update({
 const AuthKitchenMenuRoute = AuthKitchenMenuRouteImport.update({
   id: "/menu",
   path: "/menu",
+  getParentRoute: () => AuthKitchenRoute,
+})
+const AuthKitchenMenusRoute = AuthKitchenMenusRouteImport.update({
+  id: "/menus",
+  path: "/menus",
   getParentRoute: () => AuthKitchenRoute,
 })
 const AuthKitchenPrepRoute = AuthKitchenPrepRouteImport.update({
@@ -457,6 +463,7 @@ const AuthCaptainRouteWithChildren = AuthCaptainRoute._addFileChildren(
 const AuthKitchenRouteChildren = {
   AuthKitchenEarningsRoute: AuthKitchenEarningsRoute,
   AuthKitchenMenuRoute: AuthKitchenMenuRoute,
+  AuthKitchenMenusRoute: AuthKitchenMenusRoute,
   AuthKitchenPrepRoute: AuthKitchenPrepRoute,
   AuthKitchenTrainingRoute: AuthKitchenTrainingRoute,
   AuthKitchenIndexRoute: AuthKitchenIndexRoute,

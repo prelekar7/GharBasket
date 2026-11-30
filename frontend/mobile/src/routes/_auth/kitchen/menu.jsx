@@ -1,6 +1,6 @@
 import { Button, Chip, QtyStepper, SegmentedControl, Skeleton, toast } from "@gharbasket/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FieldHeader } from "@/components/FieldFrame.jsx";
@@ -84,6 +84,14 @@ function KitchenMenu() {
         eyebrow={t("kitchen.whoHub", { name: me.data.display_name, hub: me.data.hub_name })}
         title={t("kitchen.menu.title")}
       />
+      {/* The dishes and price of each day's tiffin are her menus (M2 §3.5), on their own screen. */}
+      <Link
+        to="/kitchen/menus"
+        className="flex flex-col rounded-sm border border-line-strong px-4 py-3"
+      >
+        <strong className="font-semibold text-link">{t("kitchen.menu.myMenus")}</strong>
+        <Muted>{t("kitchen.menu.myMenusHelp")}</Muted>
+      </Link>
       <div>
         <SegmentedControl
           label={t("kitchen.menu.meal")}

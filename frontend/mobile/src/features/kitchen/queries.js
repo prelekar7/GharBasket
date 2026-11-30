@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { istDate } from "@/features/subscriptions/format.js";
 import { request } from "@/lib/api.js";
 import { enqueue } from "@/lib/outbox.js";
+import { addDays, WEEK_DAYS } from "./menus.js";
 
 /**
  * @typedef {object} PartnerMe The kitchen's Partner (GET /v1/partners/me → items) with her hub's name.
@@ -161,6 +162,30 @@ export const useEarnings = () =>
         days: items.length,
         items,
       };
+    })
+  );
+
+/** Her menus from today to the end of the planned week, every status (M2 §3.5). */
+export const useMyMenus = () =>
+  /** @type {import("@tanstack/react-query").UseQueryResult<import("./menus.js").KitchenMenu[]>} */ (
+    useKitchenQuery(["menus"], async () => {
+      const from = istDate();
+      const to = addDays(from, WEEK_DAYS + 1);
+      const { items } = /** @type {{ items: import("./menus.js").KitchenMenu[] }} */ (
+        await request(`/v1/kitchens/me/tiffin-menus?from=${from}&to=${to}`)
+      );
+      return items;
+    })
+  );
+
+/** The catalog's dishes she can put on a menu (GET /v1/recipes, at most 100). */
+export const useRecipeChoices = () =>
+  /** @type {import("@tanstack/react-query").UseQueryResult<import("./menus.js").RecipeChoice[]>} */ (
+    useKitchenQuery(["recipes"], async () => {
+      const { items } = /** @type {{ items: import("./menus.js").RecipeChoice[] }} */ (
+        await request("/v1/recipes?limit=100")
+      );
+      return items;
     })
   );
 
