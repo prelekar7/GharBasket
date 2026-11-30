@@ -1239,7 +1239,10 @@
       "closed": "Bag {code} closed.",
       "noBag": "No bag open",
       "noBagBody": "Scan a bag’s label to start picking it.",
-      "packedSent": "This bag is packed. Its crate number shows once it is sent."
+      "packedSent": "This bag is packed. Its crate number shows once it is sent.",
+      "kept": "Kept item: from the shelf, {flat}",
+      "keptNoFlat": "Kept item: from the shelf",
+      "keptMissing": "A kept item can’t be marked short. If it isn’t on the shelf, tell the hub manager: they refund it and the bag closes without it."
     },
     "short": {
       "title": "Report a shortage",
@@ -1261,6 +1264,28 @@
       "outcomes": "{swaps, plural, one {# swap} other {# swaps}} · {refunds} money back",
       "noneTitle": "No shortages to report",
       "noneBody": "When an item comes in short, it shows here with what each family gets."
+    },
+    "returned": {
+      "open": "Returned bag",
+      "title": "Returned bag",
+      "lead": "A bag came back after a second missed delivery. Scan its label: the family’s non-perishables are kept on the shelf for their next box, the rest goes to the 12:30 surplus.",
+      "scan": "Scan the bag label",
+      "manual": "Type the bag code instead",
+      "codeLabel": "Bag code",
+      "codeHint": "The whole code from the label, starting GB1:",
+      "use": "Record this bag",
+      "notBag": "That isn’t a bag label. Scan the label that starts GB1:.",
+      "unknown": "No packed bag of this hub has that label. Check the code and try again.",
+      "notBack": "That bag isn’t back yet. After a first miss it waits for the next van; nothing is unpacked.",
+      "forbidden": "Only packers and hub managers can record a returned bag.",
+      "failed": "We couldn’t record that bag. Try again.",
+      "offline": "No signal. Try again when you are online; the hub has to check the bag.",
+      "kept": "{n, plural, one {# item kept on the shelf} other {# items kept on the shelf}} for {where}",
+      "nothingKept": "Nothing to keep for {where}. The whole bag goes to the 12:30 surplus.",
+      "shelve": "Put {n, plural, one {it} other {them}} on the shelf under {flat}.",
+      "rest": "{n, plural, one {# other item goes} other {# other items go}} to the 12:30 surplus.",
+      "another": "Scan another bag",
+      "done": "Done"
     }
   },
   "rider": {
