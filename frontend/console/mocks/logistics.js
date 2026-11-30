@@ -6,6 +6,8 @@
 //   PATCH /v1/routes/{id} { rider_user_id?, vehicle_id? }  200 RouteDetail; If-Match; before start only      (§3.3)
 //   PATCH /v1/stops/{id} { rider_mode }                    200 Stop; If-Match: the route's version            (§3.4)
 //   GET  /v1/hubs/{id}/route-plans?date=&kind=             { items: [RoutePlan without routes] }, newest first (§3.2)
+//   `kind` is box or tiffin (§3.7) on the plan and route lists, on the solve and on a route; no kind lists both. Today's
+//   lunch tiffin route: Lata tai's kitchen, then Sunrise Towers and Krishna Kunj, on TW-3 with no rider yet.
 //   POST /v1/hubs/{id}/route-plans { date, kind }          202 RoutePlan (queued); 409 logistics.solve_running  (§3.2)
 //   GET  /v1/route-plans/{id}                              RoutePlan with routes; a queued plan moves on as it is polled
 //   POST /v1/route-plans/{id}/publish { accept_problems? } 200 RoutePlan (published); 409 plan_has_problems       (§3.2)
@@ -22,6 +24,7 @@ import { HttpResponse, http } from "msw";
 import { deny, istDay } from "./adminShared.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { SLOT_ID, SOCIETY_ID } from "./ids.js";
+import { PARTNER_ID } from "./partner-ids.js";
 import { fieldError, idempotent, mockStore, mockUuid, problem } from "./util.js";
 
 const HUB_ID = KHARGHAR_HUB_ID;
@@ -55,6 +58,16 @@ const PLACES = {
   },
 };
 const MORNING = { id: SLOT_ID.am, label: "8 to 10 AM", start: "08:00", end: "10:00" };
+const LUNCH = { id: mockUuid("b201", 1), label: "12:30 to 1:30 PM", start: "12:30", end: "13:30" };
+/** Lata tai's kitchen, the one kitchen of the lunch route (the rider sees her address, so does the hub). */
+const KITCHEN = {
+  partner_id: PARTNER_ID.lata,
+  display_name: "Lata tai",
+  area: "Sector 20, Kharghar",
+  address: "B-1103, Sunrise Towers, Sector 20, Kharghar",
+  lat: 19.047,
+  lng: 73.071,
+};
 
 // ---- Vehicles (§3.1) ------------------------------------------------------------------------------------------------
 
@@ -111,6 +124,18 @@ const vehicles = () =>
         version: 2,
         created_at: istDay(-20, 9, 0),
       },
+      {
+        id: mockUuid("b400", 4),
+        hub_id: HUB_ID,
+        label: "TW-3",
+        kind: "two_wheeler",
+        registration: "MH46EF2208",
+        ...DEFAULTS.two_wheeler,
+        default_rider: null,
+        active: true,
+        version: 1,
+        created_at: istDay(-10, 9, 0),
+      },
     ];
     return list;
   });
@@ -119,19 +144,21 @@ const vehicles = () =>
 
 /** @typedef {"pending" | "arrived" | "handed_over" | "skipped"} StopStatus */
 /**
- * @typedef {{ id: string, seq: number, place: keyof typeof PLACES, eta: string, status: StopStatus,
- *   crates: number, bags: number, captain: string | null, arrived_at: string | null, handed_over_at: string | null,
- *   eta_now: string | null, riderMode?: boolean }} StopRec
- * @typedef {{ id: string, plan_id: string, trip: number, status: "draft" | "published" | "in_progress" | "completed" | "cancelled",
+ * A tiffin route's stop (§3.7) has `portions`, and is the kitchen's (`kitchen: true`, no `place`) or a drop at a society;
+ * `bags` is then its number of tiffins.
+ * @typedef {{ id: string, seq: number, place?: keyof typeof PLACES, kitchen?: boolean, portions?: number, eta: string,
+ *   status: StopStatus, crates: number, bags: number, captain: string | null, arrived_at: string | null,
+ *   handed_over_at: string | null, eta_now: string | null, riderMode?: boolean }} StopRec
+ * @typedef {{ id: string, plan_id: string, kind?: "box" | "tiffin", trip: number, status: "draft" | "published" | "in_progress" | "completed" | "cancelled",
  *   vehicle_label: string, rider: { user_id: string, name: string } | null, depart: string, return_by: string, km: number,
  *   stops: StopRec[], started_at: string | null, completed_at: string | null, version: number }} RouteRec
- * @typedef {{ id: string, delivery_date: string, status: "queued" | "solving" | "solved" | "published" | "failed" | "superseded",
- *   trigger: "job" | "manual", source: "ml" | "fallback_previous" | "fallback_nearest" | null,
+ * @typedef {{ id: string, delivery_date: string, kind?: "box" | "tiffin", status: "queued" | "solving" | "solved" | "published" | "failed" | "superseded",
+ *   trigger: "job" | "manual", source: "ml" | "fallback_previous" | "fallback_nearest" | "nearest" | null,
  *   problems: string[], created_at: string, published_at: string | null, routes: RouteRec[] }} PlanRec
  */
 
 /**
- * @param {number} n @param {number} seq @param {keyof typeof PLACES} place @param {string} eta
+ * @param {number} n @param {number} seq @param {keyof typeof PLACES | undefined} place @param {string} eta
  * @param {number} crates @param {number} bags @param {Partial<StopRec>} [rest]
  * @returns {StopRec}
  */
@@ -232,6 +259,41 @@ const plans = () =>
           },
         ],
       },
+      {
+        // Today's lunch tiffins (§3.7), solved at 09:35 and published: Lata tai's kitchen, then two societies. The van's
+        // default rider is not set, so the route has no rider yet and the hub manager sets one before it can start.
+        id: mockUuid("b410", 3),
+        delivery_date: d0,
+        kind: "tiffin",
+        status: "published",
+        trigger: "job",
+        source: "nearest",
+        problems: [],
+        created_at: at(d0, "09:35"),
+        published_at: at(d0, "09:35"),
+        routes: [
+          {
+            id: mockUuid("b420", 4),
+            plan_id: mockUuid("b410", 3),
+            kind: "tiffin",
+            trip: 1,
+            status: "published",
+            vehicle_label: "TW-3",
+            rider: null,
+            depart: "10:50",
+            return_by: "14:30",
+            km: 9.8,
+            started_at: null,
+            completed_at: null,
+            version: 1,
+            stops: [
+              stop(7, 1, undefined, "11:30", 0, 4, { kitchen: true, portions: 6, captain: null }),
+              stop(8, 2, "sunrise", "12:40", 0, 3, { portions: 4 }),
+              stop(9, 3, "krishna", "12:58", 0, 1, { portions: 2 }),
+            ],
+          },
+        ],
+      },
     ];
     return list;
   });
@@ -244,7 +306,7 @@ const routeSummary = (r, date) => {
     plan_id: r.plan_id,
     hub_id: HUB_ID,
     delivery_date: date,
-    kind: "box",
+    kind: r.kind ?? "box",
     trip: r.trip,
     status: r.status,
     vehicle: { id: v?.id ?? "", label: r.vehicle_label, kind: v?.kind ?? "cargo_3w" },
@@ -254,7 +316,8 @@ const routeSummary = (r, date) => {
     stops_total: r.stops.length,
     stops_done: r.stops.filter((s) => s.status === "handed_over" || s.status === "skipped").length,
     crates: r.stops.reduce((n, s) => n + s.crates, 0),
-    bags: r.stops.reduce((n, s) => n + s.bags, 0),
+    // A tiffin route's tiffins are counted at its kitchens, so a tiffin is not counted again at its drop.
+    bags: r.stops.reduce((n, s) => n + (r.kind === "tiffin" && !s.kitchen ? 0 : s.bags), 0),
     km: r.km,
     started_at: r.started_at,
     completed_at: r.completed_at,
@@ -264,13 +327,18 @@ const routeSummary = (r, date) => {
 
 /** @param {StopRec} s */
 const stopOut = (s) => {
-  const p = PLACES[s.place];
+  const place = s.place && !s.kitchen ? PLACES[s.place] : null;
+  const p = place ?? (s.kitchen ? KITCHEN : PLACES.sunrise);
+  const portions = s.portions ?? 0;
+  const tiffin = s.portions !== undefined;
   return {
     id: s.id,
     seq: s.seq,
-    kind: "drop",
-    society: { id: p.id, name: p.name, location: { lat: p.lat, lng: p.lng } },
-    slot: MORNING,
+    kind: s.kitchen ? "kitchen" : "drop",
+    society: place
+      ? { id: place.id, name: place.name, location: { lat: p.lat, lng: p.lng } }
+      : null,
+    slot: s.kitchen ? null : tiffin ? LUNCH : MORNING,
     eta: s.eta,
     late_min: 0,
     eta_now: s.eta_now,
@@ -278,13 +346,35 @@ const stopOut = (s) => {
     crates: s.crates,
     bags: s.bags,
     redelivery_bags: 0,
-    empties_expected: s.place === "sunrise" ? 2 : 0,
+    empties_expected: s.place === "sunrise" && !tiffin ? 2 : 0,
     captain: s.captain ? { display_name: s.captain, photo_url: null } : null,
-    rider_mode: !s.captain || !!s.riderMode,
+    rider_mode: s.kitchen ? false : !s.captain || !!s.riderMode,
     handover_code: null,
     navigate_url: `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`,
     arrived_at: s.arrived_at,
     handed_over_at: s.handed_over_at,
+    kitchen: s.kitchen
+      ? {
+          partner_id: KITCHEN.partner_id,
+          display_name: KITCHEN.display_name,
+          area: KITCHEN.area,
+          ready_by: s.eta,
+          address: KITCHEN.address,
+          location: { lat: KITCHEN.lat, lng: KITCHEN.lng },
+        }
+      : null,
+    portions,
+    pickups: null,
+    // Read-only here: the tiffins of the stop, one per order (§3.7). Flat labels are the rider's and captain's, not the console's.
+    tiffins: tiffin
+      ? Array.from({ length: s.bags }, (_, i) => ({
+          order_id: mockUuid("b440", s.seq * 100 + i),
+          short_code: `T-${String(s.seq * 10 + i).padStart(2, "0")}`,
+          portions: i === 0 ? portions - (s.bags - 1) : 1,
+          status: "to_collect",
+          flat_label: null,
+        }))
+      : null,
   };
 };
 
@@ -295,16 +385,26 @@ function planOut(plan, withRoutes) {
     id: plan.id,
     hub_id: HUB_ID,
     delivery_date: plan.delivery_date,
-    kind: "box",
+    kind: plan.kind ?? "box",
     status: plan.status,
     trigger: plan.trigger,
     source: solved ? plan.source : null,
     distance_source: solved ? (plan.source === "ml" ? "osrm" : "haversine") : null,
-    model: solved && plan.source === "ml" ? "cvrptw-waves-v0" : null,
+    model: solved
+      ? plan.source === "ml"
+        ? "cvrptw-waves-v0"
+        : plan.source === "nearest"
+          ? "tiffin-nn-v0"
+          : null
+      : null,
     summary: solved
       ? {
           stops: plan.routes.reduce((n, r) => n + r.stops.length, 0),
-          orders: plan.routes.reduce((n, r) => n + r.stops.reduce((m, s) => m + s.bags, 0), 0),
+          orders: plan.routes.reduce(
+            (n, r) =>
+              n + r.stops.reduce((m, s) => m + (r.kind === "tiffin" && !s.kitchen ? 0 : s.bags), 0),
+            0,
+          ),
           vehicles: new Set(plan.routes.map((r) => r.vehicle_label)).size,
           routes: plan.routes.length,
           km: Math.round(plan.routes.reduce((n, r) => n + r.km, 0) * 10) / 10,
@@ -330,12 +430,24 @@ function advance(plan) {
   else if (plan.status === "solving") plan.status = "solved";
 }
 
-/** The routes a date shows: those of its newest plan that is solved or published. @param {string} date */
-function routesOf(date) {
-  const plan = plans()
-    .filter((p) => p.delivery_date === date && (p.status === "solved" || p.status === "published"))
-    .at(-1);
-  return plan ? plan.routes : [];
+/**
+ * The routes a date shows: those of its newest plan of each kind that is solved or published.
+ * @param {string} date @param {"box" | "tiffin" | null} [kind] null: both kinds
+ */
+function routesOf(date, kind = null) {
+  return ["box", "tiffin"]
+    .filter((k) => !kind || k === kind)
+    .flatMap((k) => {
+      const plan = plans()
+        .filter(
+          (p) =>
+            p.delivery_date === date &&
+            (p.kind ?? "box") === k &&
+            (p.status === "solved" || p.status === "published"),
+        )
+        .at(-1);
+      return plan ? plan.routes : [];
+    });
 }
 
 /** @param {string} id */
@@ -661,9 +773,9 @@ export const logisticsHandlers = [
     const date = url.searchParams.get("date") ?? today();
     const kind = url.searchParams.get("kind");
     const items =
-      params.hub === HUB_ID && (!kind || kind === "box")
+      params.hub === HUB_ID
         ? plans()
-            .filter((p) => p.delivery_date === date)
+            .filter((p) => p.delivery_date === date && (!kind || (p.kind ?? "box") === kind))
             .toReversed()
             .map((p) => planOut(p, false))
         : [];
@@ -676,16 +788,20 @@ export const logisticsHandlers = [
       deny(request, ["hub_manager"]) ??
       idempotent(request, (body) => {
         if (params.hub !== HUB_ID) return problem(404, "hubs.not_found", "No such hub");
-        if (body?.kind !== "box") {
+        if (body?.kind !== "box" && body?.kind !== "tiffin") {
           return problem(422, "request.invalid", "Pick a kind", {
-            errors: [fieldError("kind", "Only box plans can be solved for now", "enum")],
+            errors: [fieldError("kind", "Pick box or tiffin", "enum")],
           });
         }
         if (body?.date !== today() && body?.date !== tomorrow()) {
           return problem(422, "logistics.date_out_of_range", "Solve for today or tomorrow");
         }
+        const kind = /** @type {"box" | "tiffin"} */ (body.kind);
         const running = plans().some(
-          (p) => p.delivery_date === body.date && (p.status === "queued" || p.status === "solving"),
+          (p) =>
+            p.delivery_date === body.date &&
+            (p.kind ?? "box") === kind &&
+            (p.status === "queued" || p.status === "solving"),
         );
         if (running) {
           return problem(
@@ -696,16 +812,19 @@ export const logisticsHandlers = [
         }
         // The mock solve is the previous-day fallback: the routes of the newest plan for that date, as a new draft.
         const base = plans()
-          .filter((p) => p.delivery_date === body.date && p.routes.length)
+          .filter(
+            (p) => p.delivery_date === body.date && (p.kind ?? "box") === kind && p.routes.length,
+          )
           .at(-1);
         const n = plans().length + 1;
         /** @type {PlanRec} */
         const plan = {
           id: mockUuid("b410", n),
           delivery_date: body.date,
+          kind,
           status: "queued",
           trigger: "manual",
-          source: "fallback_previous",
+          source: kind === "tiffin" ? "nearest" : "fallback_previous",
           problems: [],
           created_at: new Date().toISOString(),
           published_at: null,
@@ -753,7 +872,10 @@ export const logisticsHandlers = [
           );
         }
         const old = plans().find(
-          (p) => p.delivery_date === plan.delivery_date && p.status === "published",
+          (p) =>
+            p.delivery_date === plan.delivery_date &&
+            (p.kind ?? "box") === (plan.kind ?? "box") &&
+            p.status === "published",
         );
         if (old?.routes.some((r) => r.status === "in_progress" || r.status === "completed")) {
           return problem(
@@ -780,9 +902,10 @@ export const logisticsHandlers = [
     const url = new URL(request.url);
     const date = url.searchParams.get("date") ?? today();
     const status = url.searchParams.get("status");
+    const kind = url.searchParams.get("kind");
     const items =
-      params.hub === HUB_ID && (url.searchParams.get("kind") ?? "box") === "box"
-        ? routesOf(date)
+      params.hub === HUB_ID
+        ? routesOf(date, kind === "box" || kind === "tiffin" ? kind : null)
             .filter((r) => !status || r.status === status)
             .map((r) => routeSummary(r, date))
             .toSorted(
@@ -832,10 +955,14 @@ export const logisticsHandlers = [
     if (body.vehicle_id != null) {
       const van = vehicles().find((v) => v.id === body.vehicle_id);
       if (!van) return problem(404, "logistics.vehicle_not_found", "No such vehicle");
-      if (!van.active || van.kind !== "cargo_3w") {
-        return problem(422, "request.invalid", "Choose an active cargo_3w of this hub", {
-          field: "vehicle_id",
-        });
+      const tiffin = (route.kind ?? "box") === "tiffin";
+      if (!van.active || van.kind !== (tiffin ? "two_wheeler" : "cargo_3w")) {
+        return problem(
+          422,
+          "request.invalid",
+          `Choose an active ${tiffin ? "two_wheeler" : "cargo_3w"} of this hub`,
+          { field: "vehicle_id" },
+        );
       }
       if (
         plan.routes.some(
@@ -846,7 +973,10 @@ export const logisticsHandlers = [
           field: "vehicle_id",
         });
       }
-      if (route.stops.reduce((n, s) => n + s.crates, 0) > van.capacity_crates) {
+      const load = tiffin
+        ? route.stops.filter((s) => s.kitchen).reduce((n, s) => n + (s.portions ?? 0), 0)
+        : route.stops.reduce((n, s) => n + s.crates, 0);
+      if (load > (tiffin ? van.capacity_tiffins : van.capacity_crates)) {
         return problem(
           422,
           "logistics.vehicle_too_small",
