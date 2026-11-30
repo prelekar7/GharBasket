@@ -11,6 +11,7 @@ import {
 } from "@gharbasket/ui";
 import { DataTable, KpiTile } from "@gharbasket/ui/console";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { formatDate, newKey, rupees } from "@/lib/fleet.js";
 import { KIND_LABEL, SUSPEND_REASONS, suspendReasonLabel } from "@/lib/partners.js";
@@ -314,17 +315,28 @@ function ReinstateButton({ partner: p }) {
   const [note, setNote] = useState("");
   const [, start] = useTransition();
   const key = useRef("");
+  const router = useRouter();
 
   function confirm() {
     start(async () => {
       const r = await reinstatePartner(p.id, key.current, note.trim());
-      toast(
-        r.ok
-          ? p.kind === "captain"
-            ? `${p.name ?? p.display_name} is reinstated. Appoint her to her society again.`
-            : `${p.name ?? p.display_name} is reinstated.`
-          : r.message || (r.fields.note ?? "That did not work. Try again."),
-      );
+      const who = p.name ?? p.display_name;
+      if (r.ok && p.kind === "captain") {
+        // Her appointment ended when she was suspended: the society's page is where she is appointed again (M9 §3.2).
+        const society = p.requested_society?.id;
+        toast(`${who} is reinstated. Appoint her to her society again.`, {
+          action: {
+            label: "Open society",
+            onClick: () => router.push(society ? `/societies?society=${society}` : "/societies"),
+          },
+        });
+      } else {
+        toast(
+          r.ok
+            ? `${who} is reinstated.`
+            : r.message || (r.fields.note ?? "That did not work. Try again."),
+        );
+      }
     });
   }
 

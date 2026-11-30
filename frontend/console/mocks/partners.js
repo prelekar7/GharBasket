@@ -74,7 +74,7 @@ const seedPartner = (
   requested_society: requested_society ?? null,
 });
 
-const partnersStore = () =>
+export const partnersStore = () =>
   mockStore("partners-list", () => [
     seedPartner(1, "kitchen", "Lata Shinde", "Lata tai", "+919800001003", "2026-09-12T08:00:00Z", {
       average: 4.7,
@@ -99,6 +99,17 @@ const partnersStore = () =>
       "+919800001005",
       "2026-09-16T08:00:00Z",
       null,
+    ),
+    // Verified and waiting to be appointed: Krishna Kunj has no captain, so its stop runs in rider mode.
+    seedPartner(
+      5,
+      "captain",
+      "Savita Kale",
+      "Savita tai",
+      "+919800001012",
+      "2026-09-18T08:00:00Z",
+      null,
+      { id: SOCIETY_ID["krishna-kunj"], name: "Krishna Kunj" },
     ),
   ]);
 

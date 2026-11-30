@@ -2,6 +2,7 @@
 import { adminHandlers } from "./admin.js";
 import { analyticsHandlers } from "./analytics.js";
 import { billingHandlers } from "./billing.js";
+import { captainsHandlers } from "./captains.js";
 import { catalogHandlers } from "./catalog.js";
 import { communityHandlers } from "./community.js";
 import { cyclesHandlers } from "./cycles.js";
@@ -35,6 +36,7 @@ import { wasteHandlers } from "./waste.js";
 export const handlers = [
   ...hubsHandlers,
   ...catalogHandlers,
+  ...captainsHandlers,
   ...adminHandlers,
   ...analyticsHandlers,
   ...billingHandlers,

@@ -8,6 +8,7 @@ import { polygonOf, ringOf } from "@/lib/admin/geo.js";
 import { changesOf, statusChoices } from "@/lib/admin/societies.js";
 import "@/lib/maps.js";
 import { createSociety, updateSociety } from "./actions.js";
+import { CaptainsPanel } from "./CaptainsPanel.jsx";
 
 /** @typedef {import("@/lib/admin/types.js").Society} Society */
 
@@ -209,6 +210,13 @@ export function SocietiesView({ hubName, hubId, societies, hubs }) {
             void setSelectedId(id);
           }}
         />
+        {selected && (
+          <CaptainsPanel
+            key={selected.id}
+            societyId={selected.id}
+            hubId={selected.hub?.id ?? null}
+          />
+        )}
       </aside>
     </div>
   );
