@@ -46,7 +46,7 @@ DIETS = ("veg", "egg")
 INGREDIENT_UNITS = ("g", "ml", "piece", "bunch")
 MEALS = ("lunch", "dinner")
 # submitted -> approved | sent_back by a reviewer, back to submitted by reopen (§3.4); `withdrawn`
-# is the kitchen's own take-down, unused in v1.
+# is the kitchen's own take-down; her edit sends any but an approved menu to submitted (§3.5).
 MENU_STATUSES = ("submitted", "approved", "sent_back", "withdrawn")
 # Product tag codes (spec §3.3). Recipes' derived rules read `root`, `onion_garlic` and `egg`.
 TAGS = (

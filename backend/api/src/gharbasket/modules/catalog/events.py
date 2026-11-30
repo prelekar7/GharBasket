@@ -8,3 +8,8 @@ RECIPE_CHANGED = "catalog.recipe_changed"
 # { menu_id, partner_id, hub_id, date, meal, status } on approve, send-back and reopen (§3.4);
 # M11 can tell the kitchen later (no template in v1).
 TIFFIN_MENU_DECIDED = "catalog.tiffin_menu_decided"
+# { menu_id, partner_id, hub_id, date, meal, version } when a kitchen creates or edits her menu
+# (§3.5); M11 can tell the hub's reviewers later (no template in v1).
+TIFFIN_MENU_SUBMITTED = "catalog.tiffin_menu_submitted"
+# { menu_id, partner_id, hub_id, date, meal, was } when a kitchen withdraws her menu (§3.5).
+TIFFIN_MENU_WITHDRAWN = "catalog.tiffin_menu_withdrawn"

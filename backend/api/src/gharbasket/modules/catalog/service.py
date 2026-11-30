@@ -181,14 +181,14 @@ async def list_products(
     cursor: str | None,
     limit: int,
 ) -> tuple[list[ProductRow], str | None]:
-    """Active products, alphabetical by English name (keyset paginated)."""
+    """Active products, alphabetical by English name (keyset paginated). Kitchens' menu products
+    (kind `tiffin`, §3.5) are booked through menus, so only `kind=tiffin` lists them."""
     stmt = (
         select(Product, Category)
         .join(Category, Category.id == Product.category_id)
         .where(Product.active)
     )
-    if kind:
-        stmt = stmt.where(Product.kind == kind)
+    stmt = stmt.where(Product.kind == kind) if kind else stmt.where(Product.kind != "tiffin")
     if category:
         stmt = stmt.where(Category.slug == category)
     if tag:
