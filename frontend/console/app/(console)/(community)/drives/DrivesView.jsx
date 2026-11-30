@@ -14,7 +14,8 @@ import { canEditDrive } from "./edit.js";
  * @typedef {{ id: string, code: string, name: string, description: string | null, scope: string,
  *   codes: string[], multiplier: number, starts_on: string, ends_on: string,
  *   state: "upcoming" | "running" | "ended" | "cancelled", ngo: { id: string, name: string } | null,
- *   goal_items: number | null, progress: { pledged: number, verified: number }, version: number }} Drive
+ *   goal_items: number | null, progress: { pledged: number, verified: number }, version: number,
+ *   texts: import("./edit.js").DriveTexts }} Drive
  * @typedef {{ code: string, label: string, unit: "kg" | "each", points: number, max_qty: number }} PointRate
  * @typedef {{ id: string, name: string, kind: string, verified: boolean, status: "active" | "paused",
  *   note: string | null, coordinator: { name: string, phone_e164: string } | null, version: number,

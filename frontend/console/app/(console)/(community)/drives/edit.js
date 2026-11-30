@@ -67,12 +67,20 @@ export function ngoPatch(ngo, form) {
 }
 
 /**
+ * A drive's name and description in each language, as the page reads them.
+ * @typedef {{ name: Record<string, string>, description: Record<string, string> | null }} DriveTexts
+ */
+
+/**
  * The fields of a drive that changed, for `PATCH /v1/admin/drives/{id}` (`If-Match`). A running drive's dates may only be
  * extended (its start stays, its end may only move later); an upcoming drive's dates are free; an ended or cancelled drive
- * keeps its dates. The multiplier is 1.0 to 3.0 with one decimal.
+ * keeps its dates. The multiplier is 1.0 to 3.0 with one decimal. The name and description are kept in all three languages
+ * (`drive.texts`, read with Accept-Language): they go out together, and only when one of the six texts changed. A
+ * description left blank in every language is `null`.
  * @param {{ state: string, starts_on: string, ends_on: string, multiplier: number, goal_items: number | null,
- *   ngo: { id: string } | null }} drive
- * @param {{ starts_on: string, ends_on: string, multiplier: string, goal_items: string, ngo_id: string }} form
+ *   ngo: { id: string } | null, texts: DriveTexts }} drive
+ * @param {{ starts_on: string, ends_on: string, multiplier: string, goal_items: string, ngo_id: string,
+ *   name: Record<string, string>, description: Record<string, string> }} form
  * @param {string} today IST date
  * @returns {{ patch: Record<string, unknown> | null, errors: Record<string, string> }}
  */
@@ -88,6 +96,17 @@ export function drivePatch(drive, form, today) {
   const goal = goalText === "" ? null : /^\d{1,6}$/.test(goalText) ? Number(goalText) : Number.NaN;
   if (goal !== null && !(goal >= 1 && goal <= 100000))
     errors.goal_items = "Leave empty, or 1 to 100,000 items";
+  for (const lang of LANGS) {
+    const name = form.name[lang].trim();
+    if (!name || name.length > 80) errors[`name_${lang}`] = "A name of 1 to 80 characters";
+    if (form.description[lang].trim().length > 500)
+      errors[`description_${lang}`] = "At most 500 characters";
+  }
+  const written = LANGS.filter((l) => form.description[l].trim() !== "").length;
+  if (written > 0 && written < LANGS.length)
+    for (const lang of LANGS)
+      if (!form.description[lang].trim())
+        errors[`description_${lang}`] = "Write it in every language, or clear all three";
   const running = drive.state === "running";
   if (form.ends_on < form.starts_on) errors.ends_on = "The end can’t be before the start";
   else if (running && form.ends_on < drive.ends_on)
@@ -97,6 +116,14 @@ export function drivePatch(drive, form, today) {
   if (Object.keys(errors).length > 0) return { patch: null, errors };
   /** @type {Record<string, unknown>} */
   const patch = {};
+  const texts = (/** @type {Record<string, string>} */ t) =>
+    Object.fromEntries(LANGS.map((l) => [l, t[l].trim()]));
+  const was = (/** @type {Record<string, string> | null} */ t) => (t ? texts(t) : null);
+  const name = texts(form.name);
+  if (JSON.stringify(name) !== JSON.stringify(was(drive.texts.name))) patch.name = name;
+  const description = written === 0 ? null : texts(form.description);
+  if (JSON.stringify(description) !== JSON.stringify(was(drive.texts.description)))
+    patch.description = description;
   if (!running && form.starts_on !== drive.starts_on) patch.starts_on = form.starts_on;
   if (form.ends_on !== drive.ends_on) patch.ends_on = form.ends_on;
   if (mult10 !== Math.round(drive.multiplier * 10)) patch.multiplier = mult10 / 10;

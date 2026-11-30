@@ -70,8 +70,14 @@ const RUNNING = {
   multiplier: 2,
   goal_items: 200,
   ngo: { id: "n1" },
+  texts: {
+    name: { en: "Diwali drive", hi: "दिवाली अभियान", mr: "दिवाळी मोहीम" },
+    description: { en: "Clothes", hi: "कपड़े", mr: "कपडे" },
+  },
 };
 const FORM = {
+  name: { en: "Diwali drive", hi: "दिवाली अभियान", mr: "दिवाळी मोहीम" },
+  description: { en: "Clothes", hi: "कपड़े", mr: "कपडे" },
   starts_on: "2026-10-01",
   ends_on: "2026-10-31",
   multiplier: "2",
@@ -130,4 +136,45 @@ test("admins change any live drive, hub managers only a hub's or society's, and 
   assert.equal(canEditDrive("admin", live("hub", "cancelled")), false);
   assert.equal(canEditDrive("franchise_owner", live("hub")), false);
   assert.equal(canEditDrive(null, live("hub")), false);
+});
+
+test("the name goes out in all three languages when one changed, and not at all otherwise", () => {
+  const renamed = { ...FORM, name: { ...FORM.name, hi: "दीपावली अभियान" } };
+  assert.deepEqual(drivePatch(RUNNING, renamed, TODAY).patch, {
+    name: { en: "Diwali drive", hi: "दीपावली अभियान", mr: "दिवाळी मोहीम" },
+  });
+  const res = drivePatch(RUNNING, { ...FORM, name: { ...FORM.name, mr: " " } }, TODAY);
+  assert.equal(res.patch, null);
+  assert.ok(res.errors.name_mr);
+  assert.ok(
+    drivePatch(RUNNING, { ...FORM, name: { ...FORM.name, en: "x".repeat(81) } }, TODAY).errors
+      .name_en,
+  );
+});
+
+test("a description is all three languages or null: blank everywhere clears it, blank in some is refused", () => {
+  const blank = { en: "", hi: "", mr: "" };
+  assert.deepEqual(drivePatch(RUNNING, { ...FORM, description: blank }, TODAY).patch, {
+    description: null,
+  });
+  const none = { ...RUNNING, texts: { ...RUNNING.texts, description: null } };
+  assert.deepEqual(
+    drivePatch(none, { ...FORM, description: blank }, TODAY).patch,
+    {},
+    "null stays null",
+  );
+  assert.deepEqual(
+    drivePatch(none, { ...FORM, description: { en: "A", hi: "B", mr: "C" } }, TODAY).patch,
+    { description: { en: "A", hi: "B", mr: "C" } },
+  );
+  const partial = drivePatch(RUNNING, { ...FORM, description: { ...blank, en: "Clothes" } }, TODAY);
+  assert.equal(partial.patch, null);
+  assert.deepEqual(Object.keys(partial.errors).sort(), ["description_hi", "description_mr"]);
+  assert.ok(
+    drivePatch(
+      RUNNING,
+      { ...FORM, description: { ...FORM.description, en: "x".repeat(501) } },
+      TODAY,
+    ).errors.description_en,
+  );
 });
