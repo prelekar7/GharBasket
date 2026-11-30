@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays } from "@/features/kitchen/menus.js";
 import { istDate } from "@/features/subscriptions/format.js";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 import { resetKitchenMenus } from "./kitchenMenus.js";
 
@@ -105,6 +106,7 @@ describe("the kitchen's own menus (M2 §3.5)", () => {
   it("re-submits a sent-back menu with If-Match, and refuses an approved one", async () => {
     const { items } = await json(call("GET", MENUS));
     const [approved, sent] = items;
+    skipContractGuard(1); // on purpose: no If-Match
     const missing = await call("PATCH", `${MENUS}/${sent.id}`, { price_paise: 12_000 });
     const stale = await call(
       "PATCH",

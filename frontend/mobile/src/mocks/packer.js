@@ -17,6 +17,8 @@ const uid = (ns, n) => `0199${ns}000-0000-7000-8000-${n.toString(16).padStart(12
 export const HUB_ID = uid("a", 0xa001);
 /** The seeded Sunrise Towers society (backend tools/seed.py SEED_SOCIETY_ID). */
 export const SOCIETY_ID = uid("b", 0xb001);
+/** Lata Shinde's partner id, the seed's only kitchen (the same id as mocks/kitchen.js PARTNER). */
+export const LATA_ID = uid("8", 5);
 const ME = { user_id: uid("9", 7), name: "Kavita More" };
 const OTHER = { user_id: uid("9", 8), name: "Sunil Gaikwad" };
 const SLOT = { id: uid("f", 1), label: "7-9 am", start: "07:00", end: "09:00" };

@@ -4,7 +4,7 @@
 // back a document whose simulated check failed. Training runs alongside (mocks/trainings.js).
 import { HttpResponse, http } from "msw";
 import { caller, isNewUser, rolesFor, userFor } from "./handlers.js";
-import { HUB_ID } from "./packer.js";
+import { HUB_ID, LATA_ID } from "./packer.js";
 import { breakHandlers } from "./partnerBreak.js";
 import { mockPdfUrl } from "./pdf.js";
 import { uid } from "./subscriptions.js";
@@ -323,7 +323,7 @@ const docOut = ({ number_hash: _hash, ...d }) => d;
 /** The seed's kitchen as families see it on Know your cook (M8 §3.5): [en, hi] names. */
 const KITCHENS =
   /** @type {Record<string, { name: [string, string], area: [string, string], since: string, skills: string[], fssai: string }>} */ ({
-    "kit-lata": {
+    [LATA_ID]: {
       name: ["Lata tai", "लता ताई"],
       area: ["Sector 20, Kharghar", "सेक्टर 20, खारघर"],
       since: "2024-03",

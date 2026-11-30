@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { shortagePlan } from "@/features/packing/queries.js";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 import { HUB_ID, resetPacking, seedAllPacked } from "./packer.js";
 
@@ -56,7 +57,7 @@ describe("hub and queue (M6 §3.2)", () => {
   it("reads the hub with its day timings", async () => {
     const hub = await (await call("GET", `/v1/hubs/${HUB_ID}`)).json();
     expect([hub.name, hub.timings.dispatch]).toEqual(["Kharghar hub", "06:30"]);
-    expect((await call("GET", "/v1/hubs/nope")).status).toBe(404);
+    expect((await call("GET", `/v1/hubs/${crypto.randomUUID()}`)).status).toBe(404);
   });
 
   it("pages the queue by seq: 50 first, then the rest by cursor", async () => {
@@ -106,7 +107,9 @@ describe("hub and queue (M6 §3.2)", () => {
 
 describe("packing moves", () => {
   it("refuses a write without an Idempotency-Key", async () => {
-    const res = await post(await bySeq(3), "start", {}, {});
+    const task = await bySeq(3);
+    skipContractGuard(1); // on purpose: no Idempotency-Key
+    const res = await post(task, "start", {}, {});
     expect(await problemOf(res)).toEqual([400, "request.idempotency_key_required", undefined]);
   });
 
@@ -373,7 +376,9 @@ describe("kept items and returned bags (M6 §3.5)", () => {
       code: "hub_ops.bag_not_returned",
       current_status: "delivered",
     });
-    const noKey = await call("POST", RETURNED, { bag_qr: (await bySeq(21)).bag_qr }, {});
+    const back = (await bySeq(21)).bag_qr;
+    skipContractGuard(1); // on purpose: no Idempotency-Key
+    const noKey = await call("POST", RETURNED, { bag_qr: back }, {});
     expect((await noKey.json()).code).toBe("request.idempotency_key_required");
   });
 });

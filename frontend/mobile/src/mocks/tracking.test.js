@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { foldEvent, parseEvents, tiffinLeg } from "@/features/logistics/tracking.js";
 import { mockFetch } from "./index.js";
+import { LATA_ID } from "./packer.js";
 import {
   DOOR_MS,
   deliveryStage,
@@ -197,7 +198,7 @@ describe("a tiffin on the delivery day (M7 §3.7)", () => {
           key: "k",
           delivery_date: "2026-10-06",
           slot: "lunch",
-          kitchen_id: "kit-lata",
+          kitchen_id: LATA_ID,
         },
       ]),
     );

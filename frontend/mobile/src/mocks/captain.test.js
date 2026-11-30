@@ -12,6 +12,7 @@ import {
   tiffinStop,
   towerOf,
 } from "@/features/captain/day.js";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { tiffinsRiding } from "./captain.js";
 import { mockFetch } from "./index.js";
 
@@ -102,6 +103,7 @@ describe("captain day (M7 §3.4 mocks)", () => {
   });
 
   it("refuses a write without a key, and a handover with both or neither of code and photo", async () => {
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     const keyless = await mockFetch(
       new Request(`http://localhost${HANDOVER}`, {
         method: "POST",
@@ -157,9 +159,9 @@ describe("captain day (M7 §3.4 mocks)", () => {
     const d = await day();
     const boxes = d.flats.filter((/** @type {any} */ f) => f.kind !== "tiffin");
     const scanned = boxes.slice(0, 44).map((/** @type {any} */ f) => bagQr(f.order_id));
-    expect(await problem(await post(HANDOVER, { ...short, scanned_bags: ["GB1:nope"] }))).toBe(
-      "logistics.bag_mismatch",
-    );
+    expect(
+      await problem(await post(HANDOVER, { ...short, scanned_bags: [`GB1:${"0".repeat(32)}`] })),
+    ).toBe("logistics.bag_mismatch");
     const out = await (await post(HANDOVER, { ...short, scanned_bags: scanned })).json();
     expect(out).toMatchObject({ mismatch: true });
     expect(out.at_society).toHaveLength(44);
@@ -186,6 +188,7 @@ describe("captain day (M7 §3.4 mocks)", () => {
 
     const undelivered = (/** @type {string} */ id, /** @type {object} */ body) =>
       post(`/v1/deliveries/${id}/undelivered`, body);
+    skipContractGuard(1); // on purpose: a reason the API does not have
     expect((await undelivered(b, { reason: "nope" })).status).toBe(422);
     expect((await undelivered(b, { reason: "other" })).status).toBe(422);
     expect(await (await undelivered(b, { reason: "not_home" })).json()).toMatchObject({

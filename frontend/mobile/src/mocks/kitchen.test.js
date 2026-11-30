@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 import { seedNoTiffins } from "./kitchen.js";
 
@@ -85,6 +86,7 @@ describe("kitchen partner mocks (M8)", () => {
   });
 
   it("refuses a write without an Idempotency-Key, and replays a repeated key", async () => {
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     expect((await call("POST", `${ASG}/accept`, {}, "")).status).toBe(400);
     const a = await json(call("POST", `${ASG}/accept`, {}, "k-1"));
     const b = await json(call("POST", `${ASG}/accept`, {}, "k-1"));
@@ -99,6 +101,7 @@ describe("kitchen partner mocks (M8)", () => {
   });
 
   it("declines with a reason and releases the orders", async () => {
+    skipContractGuard(1); // on purpose: no reason
     expect((await call("POST", `${ASG}/decline`, {})).status).toBe(422);
     const a = await json(call("POST", `${ASG}/decline`, { reason: "unwell" }));
     expect(a.status).toBe("declined");
@@ -168,6 +171,7 @@ describe("kitchen partner mocks (M8)", () => {
           body: JSON.stringify(body),
         }),
       );
+    skipContractGuard(1); // on purpose: no If-Match
     expect((await patch(null, { skills: ["veg"] })).status).toBe(428);
     expect((await patch('"7"', { skills: ["veg"] })).status).toBe(412);
     const bad = await patch('"1"', { skills: ["pizza"] });

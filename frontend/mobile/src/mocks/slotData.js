@@ -1,6 +1,7 @@
 // The box slots of the delivery date and what each costs the van's route (M10 §3.8), for the green
 // slot mocks. Pure data, so the cycle, the orders and the quote handlers can all read it.
-const id = (/** @type {number} */ n) => `0199a000-0000-7000-8000-00000000c${n}`;
+const id = (/** @type {number} */ n) =>
+  `0199a000-0000-7000-8000-00000000c${String(n).padStart(3, "0")}`;
 
 /** Slot ids as the hub's seed has them; the morning slot is the household's (orders.js BOX_SLOT). */
 export const MORNING = "0199a000-0000-7000-8000-00000000c001";

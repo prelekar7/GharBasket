@@ -8,10 +8,13 @@ const READ_KEY = "gb-mock-notif-read";
 const PREFS_KEY = "gb-mock-notif-prefs";
 const CATEGORIES = ["weekly_box", "delivery", "money", "kindness", "offers"];
 
+/** A message id: a UUID, as the API's. @param {number} n */
+export const messageId = (n) => `0199e000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+
 /** [id, event, link, at, en title, en body, hi title, hi body] */
 const MESSAGES = [
   [
-    "n-5",
+    messageId(5),
     "orders.at_society",
     "/orders",
     "2026-10-06T08:20:00+05:30",
@@ -21,7 +24,7 @@ const MESSAGES = [
     "वे 10 बजे तक B-402 पर लाएँगी।",
   ],
   [
-    "n-4",
+    messageId(4),
     "subscriptions.cutoff_reminder",
     "/week",
     "2026-10-05T19:00:00+05:30",
@@ -31,7 +34,7 @@ const MESSAGES = [
     "इस हफ़्ते का बॉक्स देखकर मंज़ूर करें, या स्किप करें।",
   ],
   [
-    "n-3",
+    messageId(3),
     "subscriptions.cycle_generated",
     "/box",
     "2026-10-03T18:30:00+05:30",
@@ -41,7 +44,7 @@ const MESSAGES = [
     "₹690 का बॉक्स, मेथी के मौसम के साथ। सोमवार रात 9 तक मंज़ूर करें।",
   ],
   [
-    "n-2",
+    messageId(2),
     "billing.wallet_topped_up",
     "/wallet",
     "2026-10-02T10:15:00+05:30",
@@ -51,7 +54,7 @@ const MESSAGES = [
     "आपका बैलेंस ₹2,000 है।",
   ],
   [
-    "n-1",
+    messageId(1),
     "billing.points_credited",
     "/kindness",
     "2026-09-30T12:00:00+05:30",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 
 // The referral mock (M9 §3.3) answers like the API: my code and link, one claim per person, and the
@@ -61,6 +62,7 @@ describe("referrals (M9 §3.3)", () => {
     expect(await code("ZZZZZZ")).toEqual([404, "community.referral_code_unknown"]);
     expect(await code("K7Q2XD")).toEqual([422, "community.referral_self"]);
     expect(await code("OLD14D")).toEqual([409, "community.referral_window_closed"]);
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     const noKey = await mockFetch(
       new Request("http://localhost/v1/referrals", {
         method: "POST",

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 import { HUB_ID } from "./packer.js";
 
@@ -54,6 +55,7 @@ describe("pause and resume (M8 §3.3)", () => {
   it("needs an Idempotency-Key, a signed-in caller and her own partner id; a captain cannot pause", async () => {
     await signIn("+919800001007");
     const me = await mine("packer");
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     expect((await call("POST", `/v1/partners/${me.id}/pause`, "packer", false)).status).toBe(400);
     const other = await call("POST", `/v1/partners/${crypto.randomUUID()}/pause`, "packer");
     expect((await other.json()).code).toBe("partners.partner_not_found");

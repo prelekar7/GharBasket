@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { todayIst } from "@/features/subscriptions/format.js";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 import { FAIL_KEY, TIFFIN_RIDER } from "./logistics.js";
 import { HUB_ID } from "./packer.js";
@@ -133,7 +134,9 @@ describe("start, arrive, skip and complete", () => {
   });
 
   it("requires an Idempotency-Key", async () => {
-    const res = await post(`/v1/routes/${(await mine()).id}/start`, {}, "");
+    const id = (await mine()).id;
+    skipContractGuard(1); // on purpose: no Idempotency-Key
+    const res = await post(`/v1/routes/${id}/start`, {}, "");
     expect(res.status).toBe(400);
     expect(await code(res)).toBe("request.idempotency_key_required");
   });
@@ -154,6 +157,7 @@ describe("start, arrive, skip and complete", () => {
   it("skips a stop with one of the listed reasons", async () => {
     await start();
     const [first] = (await route()).stops;
+    skipContractGuard(1); // on purpose: a reason the API does not have
     expect((await post(`/v1/stops/${first.id}/skip`, { reason: "made_up" })).status).toBe(422);
     const skipped = await (
       await post(`/v1/stops/${first.id}/skip`, { reason: "captain_absent" })
@@ -203,6 +207,7 @@ describe("rider mode: handover and the doors (M7 §3.4)", () => {
   });
 
   it("passes another role's handover on (mocks/captain.js answers it)", async () => {
+    skipContractGuard(1); // on purpose: an empty handover body
     const asCaptain = await call(
       "POST",
       "/v1/stops/01995000-0000-7000-8000-000000000001/handover", // the captain mock's stop
@@ -255,9 +260,12 @@ describe("rider mode: handover and the doors (M7 §3.4)", () => {
     );
     await post(`/v1/stops/${stop.id}/handover`, counted);
     expect(
-      await code(await proof({ bag_qr: "GB1:nope", proof: "otp", delivery_code: "5170" })),
+      await code(
+        await proof({ bag_qr: `GB1:${"0".repeat(32)}`, proof: "otp", delivery_code: "5170" }),
+      ),
     ).toBe("logistics.bag_mismatch");
     expect(await code(await proof({ bag_qr, proof: "scan" }))).toBe("logistics.proof_required");
+    skipContractGuard(1); // on purpose: a code that is not 4 digits
     expect(await code(await proof({ bag_qr, proof: "otp", delivery_code: "12" }))).toBe(
       "logistics.code_invalid",
     );
@@ -283,6 +291,7 @@ describe("rider mode: handover and the doors (M7 §3.4)", () => {
     const items = (await (await get(`/v1/stops/${stop.id}/deliveries`)).json()).items;
     const fail = async (/** @type {number} */ i, /** @type {object} */ body) =>
       (await post(`/v1/deliveries/${items[i].order_id}/undelivered`, body)).json();
+    skipContractGuard(1); // on purpose: a reason the API does not have
     expect((await fail(0, { reason: "gone" })).code).toBe("logistics.reason_invalid");
     expect((await fail(0, { reason: "other" })).code).toBe("request.invalid");
     expect((await fail(0, { reason: "not_home" })).status).toBe("undelivered");
@@ -330,7 +339,7 @@ describe("return-leg pickups (M7 §3.6)", () => {
     const [first] = (await route()).stops;
     const donation = first.pickups.donations[0];
     const bad = await post(`/v1/stops/${first.id}/pickups`, {
-      donations: [{ donation_id: "nope", status: "collected" }],
+      donations: [{ donation_id: crypto.randomUUID(), status: "collected" }],
     });
     expect(bad.status).toBe(422);
     expect(await code(bad)).toBe("logistics.pickup_unknown");
@@ -421,6 +430,7 @@ describe("GPS pings (M7 §3.3)", () => {
   it("takes 1 to 20 pings", async () => {
     const id = (await mine()).id;
     await start();
+    skipContractGuard(1); // on purpose: no pings
     expect((await post(`/v1/riders/me/location`, { route_id: id, pings: [] }, "")).status).toBe(
       422,
     );
@@ -547,6 +557,7 @@ describe("the lunch route: collect at the kitchens, then the doors (M7 §3.7)", 
     );
     expect(await code(await collect(stops[0], "GB1A:nope"))).toBe("logistics.pickup_code_invalid");
     expect(await code(await collect(stops[2], qr(stops[0])))).toBe("logistics.not_a_kitchen_stop");
+    skipContractGuard(1); // on purpose: no code
     expect((await post(`/v1/stops/${stops[0].id}/collect`, {})).status).toBe(422);
     const skipped = await post(`/v1/stops/${stops[1].id}/skip`, { reason: "other" });
     expect(skipped.status).toBe(200);
@@ -592,6 +603,7 @@ describe("the lunch route: collect at the kitchens, then the doors (M7 §3.7)", 
       expect(await code(await proof(d, { proof: "otp", delivery_code: "5170" }))).toBe(
         "request.invalid",
       );
+      skipContractGuard(1); // on purpose: not a tiffin label
       expect(await code(await proof(d, { ...otp, short_code: "T-0x" }))).toBe("request.invalid");
       expect(await code(await proof(d, { ...otp, short_code: "T-77" }))).toBe(
         "logistics.bag_mismatch",
