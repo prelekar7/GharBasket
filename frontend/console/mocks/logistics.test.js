@@ -14,11 +14,12 @@ let keyCount = 0;
 
 /**
  * @param {string} method @param {string} path
- * @param {{ body?: unknown, role?: string, key?: string }} [options]
+ * @param {{ body?: unknown, role?: string, key?: string, version?: number | null }} [options] `version` is sent as If-Match
  */
-async function send(method, path, { body, role = "hub_manager", key } = {}) {
+async function send(method, path, { body, role = "hub_manager", key, version } = {}) {
   const headers = /** @type {Record<string, string>} */ ({ "x-gb-role": role });
   if (body !== undefined) headers["content-type"] = "application/json";
+  if (version != null) headers["if-match"] = `"${version}"`;
   if (method === "POST") headers["idempotency-key"] = key ?? `k${++keyCount}`;
   const response = await getResponse(
     logisticsHandlers,
@@ -199,4 +200,139 @@ test("deliveries are a page of Delivery rows, and a hub manager settles an order
     (await call("GET", `${HUB}/deliveries?date=${TODAY}&status=redelivery`)).body.items.length,
     1,
   );
+});
+
+const SUNIL = "0199b310-0000-7000-8000-000000000006";
+const STRANGER = "0199b310-0000-7000-8000-0000000000ff";
+
+test("a vehicle is edited, deactivated and activated with If-Match; only a change raises the version", async () => {
+  const list = await call("GET", `${HUB}/vehicles`);
+  const ev2 = list.body.items.find((/** @type {any} */ v) => v.label === "EV-2");
+  const v0 = ev2.version;
+  const patch = (/** @type {object} */ body, /** @type {number | null} */ version) =>
+    call("PATCH", `/v1/vehicles/${ev2.id}`, { body, version });
+
+  assert.equal((await patch({ active: false }, null)).status, 428);
+  const stale = await patch({ active: false }, v0 + 5);
+  assert.deepEqual([stale.status, stale.body.code], [412, "request.version_mismatch"]);
+
+  const off = await patch({ active: false }, v0);
+  assert.deepEqual([off.status, off.body.active, off.body.version], [200, false, v0 + 1]);
+  assert.equal(off.response.headers.get("etag"), `"${v0 + 1}"`);
+  const active = (await call("GET", `${HUB}/vehicles?active=true`)).body.items;
+  assert.ok(!active.some((/** @type {any} */ v) => v.id === ev2.id));
+  assert.equal((await patch({ active: false }, v0 + 1)).body.version, v0 + 1);
+
+  const renamed = await patch({ label: "EV-2B", capacity_kg: 380, registration: null }, v0 + 1);
+  assert.deepEqual(
+    [renamed.body.label, renamed.body.capacity_kg, renamed.body.registration, renamed.body.version],
+    ["EV-2B", 380, null, v0 + 2],
+  );
+  assert.equal((await patch({ label: "ev-1" }, v0 + 2)).body.code, "logistics.vehicle_label_taken");
+  const bad = await patch({ registration: "mh 46", capacity_crates: 400 }, v0 + 2);
+  assert.equal(bad.status, 422);
+  assert.deepEqual(/** @type {any[]} */ (bad.body.errors).map((e) => e.loc.at(-1)).sort(), [
+    "capacity_crates",
+    "registration",
+  ]);
+  assert.equal(
+    (await patch({ capacity_crates: 0 }, v0 + 2)).body.code,
+    "logistics.capacity_invalid",
+  );
+  const stranger = await patch({ default_rider_user_id: STRANGER }, v0 + 2);
+  assert.equal(stranger.body.code, "logistics.rider_invalid");
+  const rider = await patch({ default_rider_user_id: SUNIL }, v0 + 2);
+  assert.equal(rider.body.default_rider.name, "Sunil Gaikwad");
+  assert.equal((await patch({ default_rider_user_id: null }, v0 + 3)).body.default_rider, null);
+  const back = await patch({ active: true, label: "EV-2" }, v0 + 4);
+  assert.deepEqual([back.body.active, back.body.label], [true, "EV-2"]);
+
+  const franchise = await call("PATCH", `/v1/vehicles/${ev2.id}`, {
+    body: { active: false },
+    version: back.body.version,
+    role: "franchise_owner",
+  });
+  assert.equal(franchise.status, 403);
+  const gone = await call("PATCH", "/v1/vehicles/nope", { body: {}, version: 1 });
+  assert.equal(gone.body.code, "logistics.vehicle_not_found");
+});
+
+test("a route's rider and van change before the route starts, with If-Match, and not after", async () => {
+  const day = await call("GET", `${HUB}/routes?date=${TOMORROW}`);
+  const [first, second] = /** @type {any[]} */ (day.body.items);
+  assert.equal(second.rider, null);
+  const v0 = second.version;
+  const vehicles = (await call("GET", `${HUB}/vehicles`)).body.items;
+  const twoWheeler = vehicles.find((/** @type {any} */ v) => v.kind === "two_wheeler");
+  const patch = (/** @type {object} */ body, /** @type {number | null} */ version) =>
+    call("PATCH", `/v1/routes/${second.id}`, { body, version });
+
+  assert.equal((await patch({ rider_user_id: SUNIL }, null)).status, 428);
+  assert.equal((await patch({ rider_user_id: SUNIL }, v0 + 1)).status, 412);
+  const set = await patch({ rider_user_id: SUNIL }, v0);
+  assert.deepEqual(
+    [set.status, set.body.rider.name, set.body.version],
+    [200, "Sunil Gaikwad", v0 + 1],
+  );
+  assert.equal(set.response.headers.get("etag"), `"${v0 + 1}"`);
+  assert.equal((await call("GET", `/v1/routes/${second.id}`)).body.rider.user_id, SUNIL);
+
+  assert.equal(
+    (await patch({ rider_user_id: STRANGER }, v0 + 1)).body.code,
+    "logistics.rider_invalid",
+  );
+  const taken = await patch({ vehicle_id: first.vehicle.id }, v0 + 1);
+  assert.deepEqual([taken.status, taken.body.code], [422, "request.invalid"]);
+  assert.equal((await patch({ vehicle_id: twoWheeler.id }, v0 + 1)).status, 422);
+  assert.equal(
+    (await patch({ vehicle_id: STRANGER }, v0 + 1)).body.code,
+    "logistics.vehicle_not_found",
+  );
+
+  const off = await patch({ rider_user_id: null }, v0 + 1);
+  assert.deepEqual([off.body.rider, off.body.version], [null, v0 + 2]);
+
+  // The route that is out cannot change; neither can a role that is not the hub manager.
+  const out = (await call("GET", `${HUB}/routes?date=${TODAY}`)).body.items[0];
+  const started = await call("PATCH", `/v1/routes/${out.id}`, {
+    body: { rider_user_id: SUNIL },
+    version: out.version,
+  });
+  assert.equal(started.body.code, "logistics.routes_started");
+  const admin = await call("PATCH", `/v1/routes/${second.id}`, {
+    body: {},
+    version: off.body.version,
+    role: "admin",
+  });
+  assert.equal(admin.status, 403);
+  assert.equal((await call("PATCH", "/v1/routes/nope", { body: {}, version: 1 })).status, 404);
+});
+
+test("a hub manager switches a stop to rider mode for the day, unless it was handed over", async () => {
+  const [route] = (await call("GET", `${HUB}/routes?date=${TOMORROW}`)).body.items;
+  const detail = (await call("GET", `/v1/routes/${route.id}`)).body;
+  const stop = detail.stops[0];
+  assert.equal(stop.rider_mode, false);
+  const patch = (
+    /** @type {string} */ stopId,
+    /** @type {number | null} */ version,
+    role = "hub_manager",
+  ) => call("PATCH", `/v1/stops/${stopId}`, { body: { rider_mode: true }, version, role });
+
+  assert.equal((await patch(stop.id, null)).status, 428);
+  assert.equal((await patch(stop.id, detail.version + 1)).body.code, "request.version_mismatch");
+  assert.equal((await patch(stop.id, detail.version, "admin")).status, 403);
+  const done = await patch(stop.id, detail.version);
+  assert.deepEqual([done.status, done.body.rider_mode], [200, true]);
+  const after = (await call("GET", `/v1/routes/${route.id}`)).body;
+  assert.deepEqual(
+    [after.stops[0].rider_mode, after.stops[1].rider_mode, after.version],
+    [true, detail.stops[1].rider_mode, detail.version],
+  );
+
+  const today = (await call("GET", `${HUB}/routes?date=${TODAY}`)).body.items[0];
+  const out = (await call("GET", `/v1/routes/${today.id}`)).body;
+  const handed = out.stops.find((/** @type {any} */ s) => s.status === "handed_over");
+  assert.equal((await patch(handed.id, out.version)).body.code, "logistics.already_handed_over");
+  assert.equal((await patch("nope", 1)).body.code, "logistics.stop_not_found");
 });

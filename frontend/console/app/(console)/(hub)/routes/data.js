@@ -1,4 +1,5 @@
 import { apiGet } from "@/lib/api.js";
+import { apiAll } from "@/lib/api-pages.js";
 import { getRole } from "@/lib/auth.js";
 import { currentHub } from "@/lib/hub.js";
 import { istDate } from "@/lib/payout-weeks.js";
@@ -35,6 +36,7 @@ import { orNotShipped } from "@/lib/proposal.js";
  * @property {number} crates
  * @property {number} bags
  * @property {number} km
+ * @property {number} version  the route's ETag: edits send it back as If-Match
  * @property {RouteStop[]} stops
  *
  * @typedef {object} RoutePlan
@@ -65,11 +67,15 @@ export async function getRoutes(day) {
   const now = Date.now(); // after the cookies are read, as cacheComponents requires
   const date = istDate(day === "tomorrow" ? now + 86_400_000 : now);
   const base = `/v1/hubs/${encodeURIComponent(hub.id)}`;
-  const [summaries, plans, hubDetail, vehicles] = await Promise.all([
+  const [summaries, plans, hubDetail, vehicles, riders] = await Promise.all([
     apiGet(`${base}/routes`, { searchParams: { date, kind: "box" } }),
     apiGet(`${base}/route-plans`, { searchParams: { date, kind: "box" } }),
     orNotShipped(apiGet(base)),
     apiGet(`${base}/vehicles`),
+    // Only the hub manager changes a route's rider, so only they need the list of riders to choose from.
+    role === "hub_manager"
+      ? apiAll(`${base}/partners`, { kind: "rider", status: "active" })
+      : { items: [] },
   ]);
   /** @type {RouteRecord[]} */
   const routes = await Promise.all(
@@ -96,5 +102,23 @@ export async function getRoutes(day) {
       ]),
     ),
     canPlan: role === "hub_manager",
+    /** The hub's active vehicles and riders, for changing a route's rider or vehicle (M7 §3.3). */
+    fleet: {
+      vehicles: vehicles.items
+        .filter((/** @type {{ active: boolean }} */ v) => v.active)
+        .map(
+          (
+            /** @type {{ id: string, label: string, kind: string, capacity_crates: number }} */ v,
+          ) => ({ id: v.id, label: v.label, kind: v.kind, crates: v.capacity_crates }),
+        ),
+      riders: /** @type {{ user_id: string, name: string }[]} */ (
+        riders.items.map(
+          (/** @type {{ user_id: string, name: string | null, display_name: string }} */ p) => ({
+            user_id: p.user_id,
+            name: p.name ?? p.display_name,
+          }),
+        )
+      ),
+    },
   };
 }
