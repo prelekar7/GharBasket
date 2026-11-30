@@ -33,7 +33,7 @@ at the hub, and a plan left `solved` is one M7's own check did not like. Both ha
 
 | Status and message | Cause | Fix |
 |---|---|---|
-| `failed`: `no active cargo_3w vehicle at the hub` (box) or `no active two_wheeler vehicle at the hub` (tiffin) | No vehicle of that kind is active | Console → Vehicles: activate one (or add it), then solve again |
+| `failed`: `no active cargo_3w vehicle at the hub` (box) or `no active two_wheeler vehicle at the hub` (tiffin) | No vehicle of that kind is active | Console → Vehicles: select the vehicle and press Activate (or add one), then solve again |
 | `failed`: `no orders with a location` | None of the day's societies has a gate or a point inside its boundary | Console → Societies: set the gate (or the boundary) of the societies with orders, then solve again |
 | `failed`: `abandoned: not solved within 10 minutes` | A manual solve was lost (the API restarted during it) | Solve again; nothing else is needed |
 | `failed`: `unexpected error: <Type>` | A bug; the API logs have `route_solve_failed` with the plan id | Solve again once; if it fails the same way, use the previous day's plan (below) and open a `fix/` branch |
@@ -51,7 +51,7 @@ at the hub, and a plan left `solved` is one M7's own check did not like. Both ha
    (`accept_problems: true`); the API records who did it and the problems in the audit log. Publishing replaces the
    date's published plan and cancels its routes, so riders and M6's packing sequence follow the new one.
 4. **Riders.** A route takes its vehicle's default rider. Set or change riders on the published routes (Routes → the route
-   → rider); each rider is told when the route is published.
+   → Change rider or van; allowed until the route starts); each rider is told when the route is published.
 5. **If the data cannot be fixed before dispatch** (no vehicle at all, for example), there is no way to enter routes by
    hand in the console. Riders cannot record handovers without a published route, so tell the hub manager by phone at
    once. This is the case to prevent: the 23:45 alert leaves the night to fix vehicles and locations.

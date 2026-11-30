@@ -3,10 +3,12 @@
 import {
   Badge,
   Button,
+  Dialog,
   EmptyState,
   RouteStopCard,
   SegmentedControl,
   Select,
+  Sheet,
   toast,
 } from "@gharbasket/ui";
 import { MapPanel } from "@gharbasket/ui/console";
@@ -15,7 +17,14 @@ import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { formatClock, formatDay, formatTime, newKey, plural, rupees } from "@/lib/fleet.js";
 import "@/lib/maps.js";
-import { liveSnapshot, planStatus, publishPlan, solvePlan } from "./actions.js";
+import {
+  changeRoute,
+  liveSnapshot,
+  planStatus,
+  publishPlan,
+  solvePlan,
+  switchToRiderMode,
+} from "./actions.js";
 
 const POLL_MS = 15_000;
 const SOLVE_POLL_MS = 3_000;
@@ -64,9 +73,9 @@ function cardStatuses(stops, running) {
  * The live map and stop list of one day's routes, the way the rider and the captains see it, and the day's plan.
  * @param {{ date: string, day: import("./data.js").Day, routes: import("./data.js").RouteRecord[],
  *   plan: import("./data.js").RoutePlan | null, hub: { name: string, lat: number | null, lng: number | null },
- *   capacity: Record<string, number>, canPlan: boolean }} props
+ *   capacity: Record<string, number>, canPlan: boolean, fleet: Fleet }} props
  */
-export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan }) {
+export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan, fleet }) {
   const [pending, startTransition] = useTransition();
   const [, setDay] = useQueryState(
     "day",
@@ -227,25 +236,42 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan }) 
                   Leaves {formatClock(route.depart)}, back by {formatClock(route.return_by)}
                   {route.status === "draft" ? " · not published yet" : ""}
                 </p>
-                {route.stops.map((s, i) => (
-                  <RouteStopCard
-                    key={s.id}
-                    n={s.seq}
-                    society={stopName(s)}
-                    where={s.slot?.label ?? ""}
-                    captain={
-                      statuses[i] === "current"
-                        ? undefined
-                        : s.rider_mode
-                          ? "The rider hands over"
-                          : (s.captain?.display_name ?? undefined)
-                    }
-                    window={windowText(s, liveStopOf(live, s.seq)?.eta_now ?? s.eta_now)}
-                    crates={s.crates}
-                    bags={s.bags}
-                    status={statuses[i]}
-                    onNavigate={() => window.open(s.navigate_url, "_blank", "noopener")}
+                {canPlan && (route.status === "draft" || route.status === "published") && (
+                  <ChangeRoute
+                    key={`${route.id}:${route.version}`}
+                    route={route}
+                    fleet={fleet}
+                    index={routes.indexOf(route) + 1}
                   />
+                )}
+                {route.stops.map((s, i) => (
+                  <div key={s.id} className="flex flex-col gap-1.5">
+                    <RouteStopCard
+                      n={s.seq}
+                      society={stopName(s)}
+                      where={s.slot?.label ?? ""}
+                      captain={
+                        statuses[i] === "current"
+                          ? undefined
+                          : s.rider_mode
+                            ? "The rider hands over"
+                            : (s.captain?.display_name ?? undefined)
+                      }
+                      window={windowText(s, liveStopOf(live, s.seq)?.eta_now ?? s.eta_now)}
+                      crates={s.crates}
+                      bags={s.bags}
+                      status={statuses[i]}
+                      onNavigate={() => window.open(s.navigate_url, "_blank", "noopener")}
+                    />
+                    {canPlan &&
+                      s.captain &&
+                      !s.rider_mode &&
+                      (s.status === "pending" || s.status === "arrived") &&
+                      route.status !== "completed" &&
+                      route.status !== "cancelled" && (
+                        <RiderModeButton stop={s} routeVersion={route.version} />
+                      )}
+                  </div>
                 ))}
               </section>
             </div>
@@ -256,6 +282,142 @@ export function RoutesView({ date, day, routes, plan, hub, capacity, canPlan }) 
           <PlanPanel plan={plan} date={date} canPlan={canPlan} />
         </div>
       </div>
+    </>
+  );
+}
+
+/** @typedef {{ vehicles: { id: string, label: string, kind: string, crates: number }[], riders: { user_id: string, name: string }[] }} Fleet */
+
+const NO_RIDER = "none";
+
+/**
+ * A hub manager sets or changes a route's rider and van before it starts (M7 §3.3). A tiffin route cannot start
+ * without a rider set this way (§3.7). The sheet stays open on a refusal and says why in words.
+ * @param {{ route: import("./data.js").RouteRecord, fleet: Fleet, index: number }} props
+ */
+function ChangeRoute({ route, fleet, index }) {
+  const [open, setOpen] = useState(false);
+  const [rider, setRider] = useState(route.rider?.user_id ?? NO_RIDER);
+  const [vehicle, setVehicle] = useState(route.vehicle.id);
+  const [problem, setProblem] = useState("");
+  const [busy, start] = useTransition();
+
+  // The van must be of the route's kind. The current one stays in the list even if it was deactivated since.
+  const vans = fleet.vehicles.filter((v) => v.kind === route.vehicle.kind);
+  const vanOptions = [
+    ...(vans.some((v) => v.id === route.vehicle.id)
+      ? []
+      : [{ value: route.vehicle.id, label: `${route.vehicle.label} (deactivated)` }]),
+    ...vans.map((v) => ({
+      value: v.id,
+      label: v.crates > 0 ? `${v.label} · ${plural(v.crates, "crate", "crates")}` : v.label,
+    })),
+  ];
+  const riderOptions = [
+    { value: NO_RIDER, label: "No rider" },
+    ...(route.rider && !fleet.riders.some((r) => r.user_id === route.rider?.user_id)
+      ? [{ value: route.rider.user_id, label: route.rider.name }]
+      : []),
+    ...fleet.riders.map((r) => ({ value: r.user_id, label: r.name })),
+  ];
+
+  function save() {
+    /** @type {{ rider_user_id?: string | null, vehicle_id?: string }} */
+    const change = {};
+    if (rider !== (route.rider?.user_id ?? NO_RIDER)) {
+      change.rider_user_id = rider === NO_RIDER ? null : rider;
+    }
+    if (vehicle !== route.vehicle.id) change.vehicle_id = vehicle;
+    if (Object.keys(change).length === 0) {
+      setProblem("Nothing has changed.");
+      return;
+    }
+    start(async () => {
+      const r = await changeRoute(route.id, route.version, change);
+      if (r.ok) {
+        setOpen(false);
+        toast(
+          change.rider_user_id && route.status === "published"
+            ? "Route saved. The new rider is told it is theirs."
+            : "Route saved.",
+        );
+      } else setProblem(r.message);
+    });
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {!route.rider && (
+        <span role="status" className="text-sm leading-5 font-semibold text-danger">
+          No rider yet. Set one before the route starts.
+        </span>
+      )}
+      <Button
+        onPress={() => {
+          setProblem("");
+          setOpen(true);
+        }}
+      >
+        Change rider or van
+      </Button>
+      <Sheet
+        title={`Route ${index}: rider and van`}
+        description="Allowed until the route starts. A new rider is told when the route is published for them."
+        open={open}
+        onOpenChange={setOpen}
+        footer={
+          <>
+            <Button onPress={() => setOpen(false)}>Cancel</Button>
+            <Button variant="primary" isDisabled={busy} onPress={save}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Select label="Rider" options={riderOptions} value={rider} onChange={setRider} />
+          <Select label="Van" options={vanOptions} value={vehicle} onChange={setVehicle} />
+          {problem && (
+            <p role="alert" className="text-sm leading-5 font-semibold text-danger">
+              {problem}
+            </p>
+          )}
+        </div>
+      </Sheet>
+    </div>
+  );
+}
+
+/**
+ * For an absent captain: the route's rider hands over and does the doors at this stop today (M7 §3.4). The change is
+ * audited, so it asks first.
+ * @param {{ stop: import("./data.js").RouteStop, routeVersion: number }} props
+ */
+function RiderModeButton({ stop, routeVersion }) {
+  const [open, setOpen] = useState(false);
+  const [, start] = useTransition();
+  const name = stop.society?.name ?? "this stop";
+  return (
+    <>
+      <Button variant="quiet" onPress={() => setOpen(true)} className="self-start">
+        Captain absent: the rider hands over
+      </Button>
+      <Dialog
+        title={`The rider hands over at ${name}?`}
+        confirmLabel="Switch to the rider"
+        cancelLabel="Keep the captain"
+        isOpen={open}
+        onOpenChange={setOpen}
+        onConfirm={() =>
+          start(async () => {
+            const r = await switchToRiderMode(stop.id, routeVersion);
+            toast(r.ok ? `${name}: the rider hands over and does the doors today.` : r.message);
+          })
+        }
+      >
+        Only for today. The rider hands the crates over himself and delivers at the doors. The
+        switch is recorded in the audit log.
+      </Dialog>
     </>
   );
 }

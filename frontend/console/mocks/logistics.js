@@ -2,6 +2,9 @@
 // Deliveries pages. Nothing in M7 is built yet, so these follow the spec text: paths, fields, status codes and problem codes.
 //   GET  /v1/hubs/{id}/vehicles?active=&kind=              { items: [Vehicle] }, by label                    (§3.1)
 //   POST /v1/hubs/{id}/vehicles                            201 Vehicle; Idempotency-Key                      (§3.1)
+//   PATCH /v1/vehicles/{id}                                200 Vehicle; If-Match; any field and `active`      (§3.1)
+//   PATCH /v1/routes/{id} { rider_user_id?, vehicle_id? }  200 RouteDetail; If-Match; before start only      (§3.3)
+//   PATCH /v1/stops/{id} { rider_mode }                    200 Stop; If-Match: the route's version            (§3.4)
 //   GET  /v1/hubs/{id}/route-plans?date=&kind=             { items: [RoutePlan without routes] }, newest first (§3.2)
 //   POST /v1/hubs/{id}/route-plans { date, kind }          202 RoutePlan (queued); 409 logistics.solve_running  (§3.2)
 //   GET  /v1/route-plans/{id}                              RoutePlan with routes; a queued plan moves on as it is polled
@@ -26,6 +29,9 @@ const READERS = ["admin", "hub_manager", "franchise_owner"];
 const WRITERS = ["admin", "hub_manager"];
 /** Arjun Pawar's user id, the rider the partner mock verifies. */
 const ARJUN = { user_id: mockUuid("b310", 2), name: "Arjun Pawar" };
+/** The hub's second rider (partner 6 in the partner mock), free for tomorrow's second van. */
+const SUNIL = { user_id: mockUuid("b310", 6), name: "Sunil Gaikwad" };
+const RIDERS = [ARJUN, SUNIL];
 
 const today = () => istDay(0, 0, 0).slice(0, 10);
 const tomorrow = () => istDay(1, 0, 0).slice(0, 10);
@@ -115,7 +121,7 @@ const vehicles = () =>
 /**
  * @typedef {{ id: string, seq: number, place: keyof typeof PLACES, eta: string, status: StopStatus,
  *   crates: number, bags: number, captain: string | null, arrived_at: string | null, handed_over_at: string | null,
- *   eta_now: string | null }} StopRec
+ *   eta_now: string | null, riderMode?: boolean }} StopRec
  * @typedef {{ id: string, plan_id: string, trip: number, status: "draft" | "published" | "in_progress" | "completed" | "cancelled",
  *   vehicle_label: string, rider: { user_id: string, name: string } | null, depart: string, return_by: string, km: number,
  *   stops: StopRec[], started_at: string | null, completed_at: string | null, version: number }} RouteRec
@@ -274,7 +280,7 @@ const stopOut = (s) => {
     redelivery_bags: 0,
     empties_expected: s.place === "sunrise" ? 2 : 0,
     captain: s.captain ? { display_name: s.captain, photo_url: null } : null,
-    rider_mode: !s.captain,
+    rider_mode: !s.captain || !!s.riderMode,
     handover_code: null,
     navigate_url: `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`,
     arrived_at: s.arrived_at,
@@ -340,6 +346,40 @@ function findRoute(id) {
   }
   return null;
 }
+
+/**
+ * The edit's optimistic lock (handbook 10): no `If-Match` is 428, one that is not the current version is 412.
+ * @param {Request} request @param {number} current
+ */
+function versionProblem(request, current) {
+  const header = request.headers.get("if-match");
+  if (header === null) {
+    return problem(
+      428,
+      "request.precondition_required",
+      'Send If-Match with the ETag from your last read, e.g. If-Match: "3"',
+    );
+  }
+  return header.replace(/^W\//, "").replaceAll('"', "") === String(current)
+    ? null
+    : problem(
+        412,
+        "request.version_mismatch",
+        "This changed since you loaded it; reload and retry",
+      );
+}
+
+/** @param {PlanRec} plan @param {RouteRec} route */
+const routeDetail = (plan, route) =>
+  HttpResponse.json(
+    {
+      ...routeSummary(route, plan.delivery_date),
+      stops: route.stops.map(stopOut),
+      source: plan.source,
+      left_behind: [],
+    },
+    { headers: { etag: `"${route.version}"` } },
+  );
 
 // ---- Van position and live stream ------------------------------------------------------------------------------------
 
@@ -488,14 +528,14 @@ export const logisticsHandlers = [
         /** @type {Vehicle["default_rider"]} */
         let default_rider = null;
         if (body?.default_rider_user_id) {
-          if (body.default_rider_user_id !== ARJUN.user_id) {
+          default_rider = RIDERS.find((r) => r.user_id === body.default_rider_user_id) ?? null;
+          if (!default_rider) {
             return problem(
               422,
               "logistics.rider_invalid",
               "That person is not a rider of this hub",
             );
           }
-          default_rider = ARJUN;
         }
         const kind = /** @type {VehicleKind} */ (body.kind);
         /** @type {Vehicle} */
@@ -517,6 +557,101 @@ export const logisticsHandlers = [
         return HttpResponse.json(vehicle, { status: 201 });
       }),
   ),
+
+  // PATCH /v1/vehicles/{id} (§3.1, hub manager, If-Match): any field of the add form, and `active`. Vehicles are
+  // deactivated, never deleted. Only a change raises the version.
+  http.patch("*/v1/vehicles/:id", async ({ request, params }) => {
+    const refused = deny(request, WRITERS);
+    if (refused) return refused;
+    const vehicle = vehicles().find((v) => v.id === params.id);
+    if (!vehicle) return problem(404, "logistics.vehicle_not_found", "No such vehicle");
+    const stale = versionProblem(request, vehicle.version);
+    if (stale) return stale;
+    const body = /** @type {Record<string, any>} */ (await request.json().catch(() => ({})));
+    /** @type {ReturnType<typeof fieldError>[]} */
+    const errors = [];
+    if (
+      "label" in body &&
+      (typeof body.label !== "string" || body.label.length < 1 || body.label.length > 20)
+    ) {
+      errors.push(fieldError("label", "Use 1 to 20 characters", "string_length"));
+    }
+    if ("kind" in body && !(body.kind in DEFAULTS))
+      errors.push(fieldError("kind", "Pick a kind", "enum"));
+    if (body.registration != null && !/^[A-Z0-9]{4,16}$/.test(body.registration)) {
+      errors.push(
+        fieldError(
+          "registration",
+          "Use 4 to 16 capital letters and digits",
+          "string_pattern_mismatch",
+        ),
+      );
+    }
+    for (const [name, min, max] of /** @type {const} */ ([
+      ["capacity_kg", 10, 2000],
+      ["capacity_crates", 0, 100],
+      ["capacity_tiffins", 0, 100],
+    ])) {
+      if (body[name] != null && !whole(body[name], min, max)) {
+        errors.push(fieldError(name, `Enter a whole number, ${min} to ${max}`));
+      }
+    }
+    if (errors.length)
+      return problem(422, "request.invalid", "Check the vehicle details", { errors });
+    if (
+      typeof body.label === "string" &&
+      vehicles().some((v) => v !== vehicle && v.label.toLowerCase() === body.label.toLowerCase())
+    ) {
+      return problem(
+        409,
+        "logistics.vehicle_label_taken",
+        "A vehicle with this label already exists",
+      );
+    }
+    /** @type {Vehicle["default_rider"]} */
+    let rider = vehicle.default_rider;
+    if ("default_rider_user_id" in body) {
+      rider = RIDERS.find((r) => r.user_id === body.default_rider_user_id) ?? null;
+      if (body.default_rider_user_id !== null && !rider) {
+        return problem(422, "logistics.rider_invalid", "That person is not a rider of this hub", {
+          field: "default_rider_user_id",
+        });
+      }
+    }
+    const next = {
+      ...vehicle,
+      ...Object.fromEntries(
+        [
+          "label",
+          "kind",
+          "registration",
+          "capacity_kg",
+          "capacity_crates",
+          "capacity_tiffins",
+          "active",
+        ]
+          .filter((k) => k in body && body[k] !== null)
+          .map((k) => [k, body[k]]),
+      ),
+      ...("registration" in body && body.registration === null ? { registration: null } : {}),
+      default_rider: rider,
+    };
+    const carries = next.kind === "cargo_3w" ? next.capacity_crates : next.capacity_tiffins;
+    if (carries < 1) {
+      return problem(
+        422,
+        "logistics.capacity_invalid",
+        "A vehicle of this kind must carry at least 1",
+        {
+          field: next.kind === "cargo_3w" ? "capacity_crates" : "capacity_tiffins",
+        },
+      );
+    }
+    const changed =
+      JSON.stringify({ ...next, version: 0 }) !== JSON.stringify({ ...vehicle, version: 0 });
+    Object.assign(vehicle, next, { version: vehicle.version + (changed ? 1 : 0) });
+    return HttpResponse.json(vehicle, { headers: { etag: `"${vehicle.version}"` } });
+  }),
 
   // ---- Route plans
   http.get("*/v1/hubs/:hub/route-plans", ({ request, params }) => {
@@ -663,16 +798,100 @@ export const logisticsHandlers = [
     if (refused) return refused;
     const found = findRoute(String(params.id));
     if (!found) return problem(404, "logistics.route_not_found", "No such route");
+    return routeDetail(found.plan, found.route);
+  }),
+
+  // PATCH /v1/routes/{id} (§3.3, hub manager, If-Match): the rider and the van, before the route starts. A new rider
+  // must be one of the hub's; the van an active one of the route's kind that the plan does not use for this trip yet.
+  http.patch("*/v1/routes/:id", async ({ request, params }) => {
+    const refused = deny(request, ["hub_manager"]);
+    if (refused) return refused;
+    const found = findRoute(String(params.id));
+    if (!found) return problem(404, "logistics.route_not_found", "No such route");
     const { plan, route } = found;
-    return HttpResponse.json(
-      {
-        ...routeSummary(route, plan.delivery_date),
-        stops: route.stops.map(stopOut),
-        source: plan.source,
-        left_behind: [],
-      },
-      { headers: { etag: `"${route.version}"` } },
-    );
+    if (route.status === "completed" || route.status === "cancelled") {
+      return problem(409, "logistics.route_closed", `This route is ${route.status}`);
+    }
+    if (route.status === "in_progress") {
+      return problem(409, "logistics.routes_started", "This route has already started");
+    }
+    const stale = versionProblem(request, route.version);
+    if (stale) return stale;
+    const body = /** @type {Record<string, any>} */ (await request.json().catch(() => ({})));
+    /** @type {RouteRec["rider"]} */
+    let rider = route.rider;
+    if ("rider_user_id" in body) {
+      rider = RIDERS.find((r) => r.user_id === body.rider_user_id) ?? null;
+      if (body.rider_user_id !== null && !rider) {
+        return problem(422, "logistics.rider_invalid", "The rider must be a rider of this hub", {
+          field: "rider_user_id",
+        });
+      }
+    }
+    let label = route.vehicle_label;
+    if (body.vehicle_id != null) {
+      const van = vehicles().find((v) => v.id === body.vehicle_id);
+      if (!van) return problem(404, "logistics.vehicle_not_found", "No such vehicle");
+      if (!van.active || van.kind !== "cargo_3w") {
+        return problem(422, "request.invalid", "Choose an active cargo_3w of this hub", {
+          field: "vehicle_id",
+        });
+      }
+      if (
+        plan.routes.some(
+          (r) => r !== route && r.trip === route.trip && r.vehicle_label === van.label,
+        )
+      ) {
+        return problem(422, "request.invalid", `That vehicle already drives trip ${route.trip}`, {
+          field: "vehicle_id",
+        });
+      }
+      if (route.stops.reduce((n, s) => n + s.crates, 0) > van.capacity_crates) {
+        return problem(
+          422,
+          "logistics.vehicle_too_small",
+          "The route's load does not fit that vehicle",
+        );
+      }
+      label = van.label;
+    }
+    if (rider?.user_id !== route.rider?.user_id || label !== route.vehicle_label) {
+      route.rider = rider;
+      route.vehicle_label = label;
+      route.version += 1;
+    }
+    return routeDetail(plan, route);
+  }),
+
+  // PATCH /v1/stops/{id} { rider_mode } (§3.4, hub manager, If-Match: the route's version): the captain is absent today,
+  // so the rider hands over. The route's version does not change.
+  http.patch("*/v1/stops/:id", async ({ request, params }) => {
+    const refused = deny(request, ["hub_manager"]);
+    if (refused) return refused;
+    const id = String(params.id);
+    // Newest plan first: a re-solve copies the stops of the plan it replaces.
+    const plan = plans()
+      .toReversed()
+      .find((p) => p.routes.some((r) => r.stops.some((s) => s.id === id)));
+    const route = plan?.routes.find((r) => r.stops.some((s) => s.id === id));
+    const stop = route?.stops.find((s) => s.id === id);
+    if (!route || !stop) return problem(404, "logistics.stop_not_found", "No such stop");
+    if (route.status === "completed" || route.status === "cancelled") {
+      return problem(409, "logistics.route_closed", `This route is ${route.status}`);
+    }
+    const stale = versionProblem(request, route.version);
+    if (stale) return stale;
+    const body = /** @type {Record<string, any>} */ (await request.json().catch(() => ({})));
+    if (typeof body.rider_mode !== "boolean") {
+      return problem(422, "request.invalid", "Say whether the rider hands over", {
+        errors: [fieldError("rider_mode", "Field required", "missing")],
+      });
+    }
+    if (stop.status === "handed_over") {
+      return problem(409, "logistics.already_handed_over", "This stop was handed over");
+    }
+    stop.riderMode = body.rider_mode;
+    return HttpResponse.json(stopOut(stop));
   }),
 
   // GET /v1/routes/{id}/live (§3.3): SSE. The mock sends the `snapshot` event and ends the stream, which is all the

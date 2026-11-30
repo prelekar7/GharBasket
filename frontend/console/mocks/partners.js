@@ -82,6 +82,15 @@ const partnersStore = () =>
     }),
     seedPartner(2, "rider", "Arjun Pawar", "Arjun", "+919800001004", "2026-09-14T08:00:00Z", null),
     seedPartner(
+      6,
+      "rider",
+      "Sunil Gaikwad",
+      "Sunil",
+      "+919800001013",
+      "2026-09-20T08:00:00Z",
+      null,
+    ),
+    seedPartner(
       3,
       "captain",
       "Meena Jadhav",
