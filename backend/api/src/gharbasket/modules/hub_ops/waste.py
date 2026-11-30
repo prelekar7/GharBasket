@@ -315,6 +315,13 @@ async def summary_days(
         )
     ).all()
     products = await catalog_api.stock_products(session, list({row[3] or row[2] for row in lines}))
+    # A kit weighs its ingredients (§3.7, `catalog.api.line_grams`), per pack.
+    kits = [p for p in products.values() if p.kind == "kit"]
+    pack_g = await catalog_api.line_grams(session, [(p.id, 1, 1, "pack") for p in kits])
+    kit_kg = {
+        p.id: None if grams is None else Decimal(str(grams)) / 1000
+        for p, grams in zip(kits, pack_g, strict=True)
+    }
     for (
         day,
         task_status,
@@ -341,11 +348,12 @@ async def summary_days(
                 continue
             step_qty, step_unit = product.step_qty, product.step_unit
         unit, _ = procurement.OPS_UNIT[step_unit]
-        kg = weigh(
-            procurement.to_ops(int(picked), step_qty, step_unit),
-            unit,
-            None if product is None else product.unit_g,
-        )
+        packed = procurement.to_ops(int(picked), step_qty, step_unit)
+        if product is not None and product.id in kit_kg:
+            per_pack = kit_kg[product.id]
+            kg = None if per_pack is None else (packed * per_pack).quantize(MILLI, ROUND_HALF_UP)
+        else:
+            kg = weigh(packed, unit, None if product is None else product.unit_g)
         if kg is None:
             stats.unweighed_lines += n
         else:

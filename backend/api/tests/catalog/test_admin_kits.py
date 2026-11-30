@@ -1,5 +1,5 @@
 """Kits from recipes (M2 §3.6, US-7): lines from the recipe's fresh, non-optional ingredients per
-serving times servings, rounded up; the refusals; kits created inactive and not yet sellable;
+serving times servings, rounded up; the refusals; kits created inactive and activated by an admin;
 regenerate after a recipe change, audited; the facade M6 will read; who may do what."""
 
 import uuid
@@ -118,7 +118,7 @@ async def test_an_admin_makes_an_inactive_kit_from_a_recipe(
     assert read.status_code == 200 and read.json() == out
     listed = await api.get("/v1/admin/products", params={"kind": "kit"}, headers=neha)
     assert [p["slug"] for p in listed.json()["items"]] == ["kanda-poha-kit-3"]
-    # Not sellable yet: inactive products are not on the customer's list.
+    # Inactive until an admin activates it: not on the customer's list.
     public = await api.get("/v1/products", params={"kind": "kit"}, headers=neha)
     assert public.json()["items"] == []
     [entry] = (
@@ -243,24 +243,38 @@ async def test_a_kit_follows_its_recipe_only_when_regenerated(
 @pytest.mark.anyio
 @pytest.mark.services
 @pytest.mark.usefixtures("world")
-async def test_a_kit_cannot_be_activated_until_hubs_assemble_kits(
+async def test_an_admin_activates_a_kit_which_has_no_substitutes_and_weighs_its_lines(
     clients: ClientFactory, google: FakeGoogle, db_session: AsyncSession
 ) -> None:
     api = clients()
     neha = await _as(api, google, NEHA)
     created = (await _create(api, neha, await _body(db_session))).json()
     product = f"/v1/admin/products/{created['product_id']}"
+    kit_id = uuid.UUID(created["product_id"])
 
-    activate = await api.patch(product, json={"active": True}, headers={**neha, "If-Match": '"1"'})
     renamed = await api.patch(
         product, json={"shelf_life_h": 36}, headers={**neha, "If-Match": '"1"'}
     )
+    activate = await api.patch(product, json={"active": True}, headers={**neha, "If-Match": '"2"'})
 
-    assert _code(activate) == (409, "catalog.kit_not_sellable")
     assert renamed.status_code == 200, renamed.text
-    assert (await api.get(f"{KITS}/{created['product_id']}", headers=neha)).json()[
-        "shelf_life_h"
-    ] == 36
+    assert activate.status_code == 200, activate.text
+    read = (await api.get(f"{KITS}/{created['product_id']}", headers=neha)).json()
+    assert (read["shelf_life_h"], read["active"]) == (36, True)
+    public = await api.get("/v1/products", params={"kind": "kit"}, headers=neha)
+    assert [p["slug"] for p in public.json()["items"]] == ["kanda-poha-kit-3"]
+    # Another kit is another recipe: never a substitute (M2 §3.6), so M6 refunds a short kit.
+    assert await catalog_api.substitute_ids(db_session, kit_id, None) == []
+    # A pack weighs its lines: 9 + 90 + 90 g, and a quarter bunch of curry leaves by its unit_g.
+    nutrition = await db_session.scalar(
+        select(Product.nutrition).where(Product.slug == "curry-leaves")
+    )
+    assert nutrition is not None
+    [pack, two] = await catalog_api.line_grams(
+        db_session, [(kit_id, 1, 1, "pack"), (kit_id, 2, 1, "pack")]
+    )
+    assert pack is not None and pack == pytest.approx(189 + 0.25 * nutrition["unit_g"])
+    assert two == pytest.approx(2 * pack)
 
 
 @pytest.mark.anyio

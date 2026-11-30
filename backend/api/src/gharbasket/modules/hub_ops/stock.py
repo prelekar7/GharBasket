@@ -203,7 +203,8 @@ async def _picked(
     """By task, then by the product in the bag (the substitute when there is one): the picked
     steps of the paid lines in the operations unit, and that unit. Carried lines are left out:
     `packing.draw_carried` moved them at `complete`. A substitute's steps are its own (the
-    packing line keeps the ordered product's step)."""
+    packing line keeps the ordered product's step). A kit's packs are its ingredients (§3.7),
+    added to the bag's own lines of them."""
     task_ids = tasks.with_only_columns(PackingTask.id).scalar_subquery()
     lines = (
         await session.execute(
@@ -224,16 +225,24 @@ async def _picked(
     substitutes = await catalog_api.stock_products(
         session, list({x.substitute_product_id for x in lines if x.substitute_product_id})
     )
+    kits = await procurement.kit_parts(
+        session, list({x.substitute_product_id or x.product_id for x in lines})
+    )
     found: dict[uuid.UUID, dict[uuid.UUID, tuple[Decimal, str]]] = defaultdict(dict)
     for task_id, product_id, substitute_id, step_qty, step_unit, picked in lines:
         if substitute_id is not None:
             product_id = substitute_id
             if (product := substitutes.get(substitute_id)) is not None:
                 step_qty, step_unit = product.step_qty, product.step_unit
-        unit = procurement.OPS_UNIT[step_unit][0]
         qty = procurement.to_ops(picked, step_qty, step_unit)
-        before, _ = found[task_id].get(product_id, (Decimal(0), unit))
-        found[task_id][product_id] = (before + qty, unit)
+        parts = (
+            procurement.expand(qty, kits[product_id])
+            if product_id in kits
+            else [(product_id, qty, procurement.OPS_UNIT[step_unit][0])]
+        )
+        for part_id, part_qty, unit in parts:
+            before, _ = found[task_id].get(part_id, (Decimal(0), unit))
+            found[task_id][part_id] = (before + part_qty, unit)
     return found
 
 

@@ -301,7 +301,7 @@ sequenceDiagram
 
 ## W4 — Hub morning operations
 
-1. **T-1 21:15:** the procurement plan is ready. For each item: committed quantity + the forecast quantile of uncommitted demand (newsvendor rule). The hub manager reviews and adjusts it in the console, and purchase orders go to vendors (WhatsApp or PDF).
+1. **T-1 21:15:** the procurement plan is ready. For each item: committed quantity + the forecast quantile of uncommitted demand (newsvendor rule). The hub manager reviews and adjusts it in the console, and purchase orders go to vendors (WhatsApp or PDF). Cut-vegetable kits are never bought themselves: their packs count as their ingredients (M6 §3.7).
 2. **T 04:00:** goods receipt. Weigh, grade (QC), create inventory lots with expiry, record vendor-score inputs.
 3. **T 05:00:** packing tasks are generated per order and sorted by route stop. The packer scans the bag QR and picks each line by scan or weight. Shortages are flagged → the customer's substitution preference is applied, or a partial refund is issued.
 4. Bags are grouped into crates per society, ready for 07:00 dispatch.

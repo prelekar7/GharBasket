@@ -706,7 +706,7 @@ class AdminKit(BaseModel):
     name: str
     names: Names
     category_id: uuid.UUID
-    active: bool = Field(description="False until M6 assembles kits (catalog.kit_not_sellable)")
+    active: bool = Field(description="False when made; an admin activates it like any product")
     shelf_life_h: int | None
     tags: list[str]
     version: int = Field(description="The product's version (ETag)")

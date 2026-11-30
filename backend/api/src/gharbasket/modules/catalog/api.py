@@ -163,7 +163,7 @@ async def kit_lines(
     session: AsyncSession, product_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, list[KitLineRef]]:
     """The lines of the kits among these products, by kit id; other products are left out. M6
-    expands a kit's packs into these ingredients when it assembles kits (§3.6, next step)."""
+    expands a kit's packs into these ingredients to buy and draw stock (M6 §3.7)."""
     found: dict[uuid.UUID, list[KitLineRef]] = defaultdict(list)
     if not product_ids:
         return found
@@ -332,10 +332,21 @@ async def line_grams(
 ) -> list[float | None]:
     """The weight in grams of order lines given as (product id, steps, step_qty, step_unit), by
     `grams_of`'s rule (M7's van loads): g and ml by the unit, a piece or bunch through the
-    product's `unit_g`; None where that is unknown (a pack, or a piece without `unit_g`)."""
+    product's `unit_g`; None where that is unknown (a pack, or a piece without `unit_g`). A kit's
+    pack weighs its lines (§3.6), unknown when one of them is."""
     ids = sorted({product_id for product_id, *_ in lines})
-    rows = await session.execute(select(Product.id, Product.nutrition).where(Product.id.in_(ids)))
+    kits = await kit_lines(session, ids)
+    parts = {ref.product_id for refs in kits.values() for ref in refs}
+    rows = await session.execute(
+        select(Product.id, Product.nutrition).where(Product.id.in_([*ids, *parts]))
+    )
     unit_g = {pid: (nutrition or {}).get("unit_g") for pid, nutrition in rows.all()}
+    for kit_id, refs in kits.items():
+        grams = [
+            float(ref.qty) * (1 if ref.unit in ("g", "ml") else unit_g.get(ref.product_id) or 0)
+            for ref in refs
+        ]
+        unit_g[kit_id] = None if not grams or 0 in grams else sum(grams)
     weights: list[float | None] = []
     for product_id, steps, step_qty, step_unit in lines:
         if step_unit not in BASE_UNIT:  # a pack has no weight of its own

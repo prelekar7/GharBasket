@@ -7,11 +7,13 @@ Orders come through `orders.api`, products through `catalog.api`; M6 never write
 
 import uuid
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import structlog
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -44,9 +46,13 @@ from gharbasket.platform.errors import ProblemError
 from gharbasket.platform.locale import Language, localised
 from gharbasket.platform.outbox import publish
 
+log = structlog.get_logger("gharbasket.hub_ops")
+
 IST = ZoneInfo("Asia/Kolkata")
-STOCKED_KINDS = frozenset({"veg", "fruit", "staple", "salad"})  # tiffins and kits are not bought
+# Tiffins are not bought; a kit is bought as its ingredients (§3.7).
+STOCKED_KINDS = frozenset({"veg", "fruit", "staple", "salad"})
 ORDER_KINDS = ("box", "addon")
+KIT = "kit"  # demand from kit packs, expanded into their ingredients (§3.7)
 COMMITTED = ("locked", "picking", "packed")
 AT_RISK = ("payment_failed",)
 SENT = frozenset({"sent", "partly_received", "received"})  # a line on one of these is ordered
@@ -134,6 +140,70 @@ def quantities(
         buffer = min(buffer, committed * min(buffer_pct, SHORT_LIFE_PCT) / 100)
     buffer = buffer.quantize(MILLI, ROUND_HALF_UP)
     return basis, buffer, round_up(max(ZERO, committed + buffer - on_hand), unit)
+
+
+# --- kits (§3.7) ---------------------------------------------------------------------------------
+
+# A kit line's recipe unit -> (operations unit, recipe units per operations unit).
+RECIPE_UNIT = {"g": ("kg", 1000), "ml": ("l", 1000), "piece": ("piece", 1), "bunch": ("bunch", 1)}
+
+
+@dataclass(frozen=True)
+class KitPart:
+    """One ingredient of one pack of a kit, in the ingredient's operations unit (exact)."""
+
+    product_id: uuid.UUID
+    qty: Decimal
+    unit: str
+
+
+def kit_part(
+    line: catalog_api.KitLineRef, product: catalog_api.StockProduct | None
+) -> KitPart | None:
+    """A kit line in its ingredient's operations unit: `g` and `ml` / 1000 into `kg` and `l`,
+    `piece` and `bunch` as they are; `g` <-> `piece` through the catalog's `unit_g` when the
+    ingredient is counted the other way. None when it does not convert."""
+    if product is None or line.unit not in RECIPE_UNIT or product.step_unit not in OPS_UNIT:
+        return None
+    unit, (mine, per) = OPS_UNIT[product.step_unit][0], RECIPE_UNIT[line.unit]
+    if mine == unit:
+        return KitPart(product.id, line.qty / per, unit)
+    unit_g = Decimal(str(product.unit_g)) if product.unit_g else None
+    if unit_g is not None and (line.unit, unit) == ("g", "piece"):
+        return KitPart(product.id, line.qty / unit_g, unit)
+    if unit_g is not None and (line.unit, unit) == ("piece", "kg"):
+        return KitPart(product.id, line.qty * unit_g / 1000, unit)
+    return None
+
+
+async def kit_parts(
+    session: AsyncSession, product_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[KitPart]]:
+    """One pack's ingredients of each kit among these products (`catalog.api.kit_lines`), by kit
+    id; other products are left out. A line that does not convert is left out and logged."""
+    lines = await catalog_api.kit_lines(session, list(set(product_ids)))
+    if not lines:
+        return {}
+    products = await catalog_api.stock_products(
+        session, list({x.product_id for refs in lines.values() for x in refs})
+    )
+    found: dict[uuid.UUID, list[KitPart]] = {}
+    for kit_id, refs in lines.items():
+        found[kit_id] = []
+        for ref in refs:
+            part = kit_part(ref, products.get(ref.product_id))
+            if part is None:
+                log.warning(
+                    "kit_line_unconvertible", kit_id=str(kit_id), product_id=str(ref.product_id)
+                )
+            else:
+                found[kit_id].append(part)
+    return found
+
+
+def expand(packs: Decimal, parts: list[KitPart]) -> list[tuple[uuid.UUID, Decimal, str]]:
+    """`packs` of a kit as (ingredient, quantity to 3 decimals, operations unit)."""
+    return [(x.product_id, (packs * x.qty).quantize(MILLI, ROUND_HALF_UP), x.unit) for x in parts]
 
 
 def check_qty(value: float, unit: str) -> Decimal:
@@ -226,16 +296,26 @@ async def _demand_by_kind(
 ) -> dict[str, dict[uuid.UUID, Decimal]]:
     """Steps not short of each line's current product (a substitute counts as itself), by what
     the line counts as for M10 (`orders.api.demand_kind`, ADR-0031): `addon` for an add-on line,
-    on a box order or an add-on order, else `box`."""
+    on a box order or an add-on order, else `box`. A kit line's packs are its ingredients, under
+    `kit` (§3.7): M10's forecast of an ingredient does not count them, so they are never taken
+    off it."""
     found: dict[str, dict[uuid.UUID, Decimal]] = {
-        kind: defaultdict(Decimal) for kind in ORDER_KINDS
+        kind: defaultdict(Decimal) for kind in (*ORDER_KINDS, KIT)
     }
-    for order in await orders_api.orders_for_delivery(session, hub_id, day, statuses, ORDER_KINDS):
+    orders = await orders_api.orders_for_delivery(session, hub_id, day, statuses, ORDER_KINDS)
+    kits = await kit_parts(session, [line.product_id for o in orders for line in o.lines])
+    for order in orders:
         for line in order.lines:
             steps = line.qty - (line.shortage_qty or 0)
-            if steps > 0:
-                kind = orders_api.demand_kind(order.order.kind, line.kind)
-                found[kind][line.product_id] += to_ops(steps, line.step_qty, line.step_unit)
+            if steps <= 0:
+                continue
+            qty = to_ops(steps, line.step_qty, line.step_unit)
+            if line.product_id in kits:
+                for product_id, part_qty, _ in expand(qty, kits[line.product_id]):
+                    found[KIT][product_id] += part_qty
+                continue
+            kind = orders_api.demand_kind(order.order.kind, line.kind)
+            found[kind][line.product_id] += qty
     return found
 
 
