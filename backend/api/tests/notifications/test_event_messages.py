@@ -97,6 +97,49 @@ async def test_referral_points_notify_but_a_donations_points_leave_it_to_donatio
     ]
 
 
+# --- Refunds to source (M5 §3.3) ------------------------------------------------------------------
+
+
+def settled(user: uuid.UUID, status: str, amount: int, sent: int) -> dict[str, Any]:
+    return {
+        "refund_id": str(uuid.uuid4()),
+        "user_id": str(user),
+        "order_id": None,
+        "amount_paise": amount,
+        "processed_paise": sent,
+        "status": status,
+    }
+
+
+@time_machine.travel(NOON, tick=False)
+async def test_a_settled_refund_tells_the_customer_what_reached_the_bank_and_what_is_back(
+    db_session: AsyncSession, homes: dict[str, Home]
+) -> None:
+    priya = homes[PRIYA].user_id
+    sent = "billing.refund_to_source_settled"
+    (done,) = await deliver(db_session, sent, settled(priya, "processed", 9_900, 9_900))
+    (part,) = await deliver(db_session, sent, settled(priya, "partly_failed", 50_000, 30_000))
+    (none,) = await deliver(db_session, sent, settled(priya, "failed", 10_000, 0))
+
+    assert (done.kind, done.category, done.link, done.params) == (
+        f"{sent}.processed",
+        "money",
+        "/wallet",
+        {"amount": 9_900},
+    )
+    assert part.params == {"sent": 30_000, "kept": 20_000}
+    assert none.params == {"amount": 10_000}
+    (push,) = (await channels_of(db_session, done)).values()
+    assert (push.channel, push.status) == ("push", "queued")
+    titles = [title for title, _ in await shown(db_session, priya, "en")]
+    assert titles == ["Refund didn't go through", "Refund sent: ₹300", "Refund sent: ₹99"]
+    assert (await shown(db_session, priya, "hi"))[1] == (
+        "रिफ़ंड भेजा गया: ₹300",
+        "₹200 आपके बैंक या UPI में वापस नहीं जा सका, इसलिए वह फिर से आपके वॉलेट में है। "
+        "आप उसे इस्तेमाल कर सकते हैं या फिर से वापस माँग सकते हैं।",
+    )
+
+
 @time_machine.travel(NOON, tick=False)
 async def test_a_verified_donation_tells_the_donor_her_points_and_follows_her_preference(
     db_session: AsyncSession, homes: dict[str, Home]
@@ -433,6 +476,16 @@ async def test_an_offer_skips_quiet_hours_but_a_route_waits_for_morning(
             "ValueError",
         ),
         ("community.donation_verified", {"user_id": "{user}", "points": None}, "TypeError"),
+        (
+            "billing.refund_to_source_settled",
+            {"user_id": "{user}", "status": "pending", "amount_paise": 1, "processed_paise": 0},
+            "ValueError",
+        ),
+        (
+            "billing.refund_to_source_settled",
+            {"user_id": "{user}", "status": "processed", "amount_paise": 100},
+            "KeyError",
+        ),
         ("community.society_live", {"society_id": "nowhere"}, "ValueError"),
         (
             "partners.assignment_created",

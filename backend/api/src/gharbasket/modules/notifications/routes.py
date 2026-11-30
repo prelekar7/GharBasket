@@ -121,6 +121,18 @@ async def wallet_topped_up(session: AsyncSession, payload: dict[str, Any]) -> Ro
     return _to_user("billing.wallet_topped_up", payload)
 
 
+async def refund_settled(session: AsyncSession, payload: dict[str, Any]) -> Route | None:
+    """A refund to source is final (M5 §3.3): how much reached the bank or UPI, and how much is
+    back in the wallet. A customer's own refund and an order's refund read the same."""
+    status = payload["status"]
+    if status not in ("processed", "partly_failed", "failed"):
+        raise ValueError(f"unknown refund status {status!r}")
+    kind = f"billing.refund_to_source_settled.{status}"
+    amount, sent = int(payload["amount_paise"]), int(payload["processed_paise"])
+    values = {"amount": amount, "sent": sent, "kept": amount - sent}
+    return Route(kind, [uuid.UUID(str(payload["user_id"]))], checked(kind, values))
+
+
 async def data_export_ready(session: AsyncSession, payload: dict[str, Any]) -> Route | None:
     """Opens Profile; never the download link (M1 §3.3)."""
     return _to_user("identity.data_export_ready", payload)
@@ -314,6 +326,7 @@ ROUTES: dict[str, RouteFn] = {
     "orders.shortage_substituted": shortage_substituted,
     "orders.issue_resolved": issue_resolved,
     "billing.wallet_topped_up": wallet_topped_up,
+    "billing.refund_to_source_settled": refund_settled,
     "identity.data_export_ready": data_export_ready,
     "intel.drift_detected": drift_detected,
     "billing.reconciliation_mismatch": reconciliation_mismatch,
