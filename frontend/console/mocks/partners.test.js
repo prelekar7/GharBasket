@@ -243,3 +243,57 @@ test("the fairness read refuses other hubs, other roles and a bad runs value", a
   assert.equal((await call("GET", `${HUB}/fairness?runs=0`)).body.code, "request.invalid");
   assert.equal((await call("GET", `${HUB}/fairness?runs=101`)).status, 422);
 });
+
+test("the rate card lists each kind's rate in force, and an admin can schedule a new one", async () => {
+  const before = await call("GET", `${HUB}/partner-rates`);
+  assert.equal(before.status, 200);
+  assert.deepEqual(
+    before.body.rates.map((/** @type {any} */ r) => [r.kind, r.basis, r.amount_paise]),
+    [
+      ["kitchen", "tiffin_portion", 6000],
+      ["captain", "bag_delivered", 600],
+      ["rider", "dispatched_order", 800],
+      ["packer", "packed_order", 400],
+    ],
+  );
+  const later = "2999-01-01";
+  const put = await call("PUT", `${HUB}/partner-rates`, {
+    role: "admin",
+    body: {
+      rates: [{ kind: "captain", basis: "bag_delivered", amount_paise: 700, valid_from: later }],
+    },
+  });
+  assert.equal(put.status, 200);
+  const after = await call("GET", `${HUB}/partner-rates`);
+  assert.equal(after.body.rates.length, 5, "the rate in force stays, the new one is listed after");
+  assert.deepEqual(after.body.rates[4], {
+    kind: "captain",
+    basis: "bag_delivered",
+    amount_paise: 700,
+    valid_from: later,
+  });
+});
+
+test("rates are admin only, one basis per kind, never in the past and never a fraction of a paisa", async () => {
+  const rate = {
+    kind: "rider",
+    basis: "dispatched_order",
+    amount_paise: 900,
+    valid_from: "2999-01-01",
+  };
+  const put = (/** @type {object} */ r, role = "admin") =>
+    call("PUT", `${HUB}/partner-rates`, { role, body: { rates: [r] } });
+  assert.equal((await put(rate, "hub_manager")).status, 403);
+  assert.equal((await put({ ...rate, basis: "packed_order" })).body.code, "partners.rate_invalid");
+  assert.equal(
+    (await put({ ...rate, valid_from: "2020-01-01" })).body.code,
+    "partners.rate_invalid",
+  );
+  assert.equal((await put({ ...rate, amount_paise: 8.5 })).status, 422);
+  assert.equal((await put({ ...rate, amount_paise: 1_000_001 })).status, 422);
+  const unknown = await call("PUT", "/v1/hubs/0199a000-0000-7000-8000-00000000ffff/partner-rates", {
+    role: "admin",
+    body: { rates: [rate] },
+  });
+  assert.equal(unknown.body.code, "hub_ops.hub_not_found");
+});
