@@ -7,6 +7,7 @@ import { useRef, useState, useTransition } from "react";
 import { formatDate, newKey, plural } from "@/lib/fleet.js";
 import { KIND_LABEL, reviewChecks, waitingDays } from "@/lib/partners.js";
 import { Toasts } from "../_fleet/Toasts.jsx";
+import { AddApplicantSheet } from "./AddApplicantSheet.jsx";
 import { decideApplication, fileLinks } from "./actions.js";
 
 const TABS = ["review", "docs", "active", "suspended"];
@@ -111,12 +112,22 @@ export function PartnersView({ applications, partners, now }) {
 
   return (
     <>
-      <div className="flex flex-col gap-0.5">
-        <h1 className="font-display text-[28px] leading-[34px] font-semibold">Partners and KYC</h1>
-        <p className="text-sm leading-5 text-fg-secondary">
-          Only trained, verified people operate. Approving activates the role in the person’s app;
-          rejecting needs a reason they’ll see.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-col gap-0.5">
+          <h1 className="font-display text-[28px] leading-[34px] font-semibold">
+            Partners and KYC
+          </h1>
+          <p className="text-sm leading-5 text-fg-secondary">
+            Only trained, verified people operate. Approving activates the role in the person’s app;
+            rejecting needs a reason they’ll see.
+          </p>
+        </div>
+        <AddApplicantSheet
+          onCreated={(id) => {
+            setTab("docs");
+            setPicked(id);
+          }}
+        />
       </div>
       <Tabs
         label="Partner lists"

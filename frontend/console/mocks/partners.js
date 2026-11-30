@@ -424,7 +424,124 @@ function reviewOut(/** @type {AppRecord} */ a) {
 /** @param {string} note */
 const noteTooLong = (note) => note.length > 300;
 
+/**
+ * People who have signed in to the app once (the phone must belong to a signed-up user, M8 §3.1): the applicants
+ * and partners above, plus three made-up people with no application yet.
+ */
+const signedUp = () => {
+  const people = new Map(
+    [
+      { user_id: mockUuid("b310", 41), name: "Ravi Gaikwad", phone_e164: "+919820011041" },
+      { user_id: mockUuid("b310", 42), name: "Sandeep More", phone_e164: "+919820011042" },
+      { user_id: mockUuid("b310", 43), name: "Pooja Shinde", phone_e164: "+919820011043" },
+      ...applicationsStore().map((a) => a.applicant),
+    ].map((u) => [u.phone_e164, u]),
+  );
+  for (const p of partnersStore())
+    if (p.phone_e164 && p.name && !people.has(p.phone_e164))
+      people.set(p.phone_e164, { user_id: p.user_id, name: p.name, phone_e164: p.phone_e164 });
+  return people;
+};
+
 export const partnersHandlers = [
+  // POST /v1/hubs/{id}/partner-applications (M8 §3.1, hub_manager or admin, Idempotency-Key): a rider or packer
+  // without a household. Body { kind, phone_e164, display_name } (extra fields are 422) → 201 Application, status
+  // applied. 422 partners.kind_invalid (kitchen, captain), partners.user_not_found (the phone has never signed
+  // in), partners.display_name_invalid (not 2 to 40 characters); 409 partners.already_applied with
+  // `application_id` (an open application) or `partner_id` (already a partner of that kind).
+  http.post(
+    "*/v1/hubs/:hub/partner-applications",
+    ({ request, params }) =>
+      deny(request, STAFF) ??
+      idempotent(request, (body) => {
+        if (params.hub !== HUB_ID) return problem(404, "hubs.not_found", "No such hub");
+        const known = ["kind", "phone_e164", "display_name"];
+        const errors = [
+          ...Object.keys(body ?? {})
+            .filter((k) => !known.includes(k))
+            .map((k) => fieldError(k, "Extra inputs are not permitted", "extra_forbidden")),
+          ...(typeof body?.kind === "string"
+            ? []
+            : [fieldError("kind", "Field required", "missing")]),
+          ...(/^\+[1-9][0-9]{7,14}$/.test(String(body?.phone_e164 ?? ""))
+            ? []
+            : [fieldError("phone_e164", "String should match pattern", "string_pattern_mismatch")]),
+          ...(typeof body?.display_name === "string"
+            ? []
+            : [fieldError("display_name", "Field required", "missing")]),
+        ];
+        if (errors.length)
+          return problem(422, "request.invalid", "Request validation failed", { errors });
+        if (!["rider", "packer"].includes(body.kind))
+          return problem(
+            422,
+            "partners.kind_invalid",
+            "Only a rider or a packer can be added here",
+          );
+        const name = body.display_name.trim();
+        if (name.length < 2 || name.length > 40)
+          return problem(422, "partners.display_name_invalid", "The name needs 2 to 40 characters");
+        const user = signedUp().get(body.phone_e164);
+        if (!user)
+          return problem(
+            422,
+            "partners.user_not_found",
+            "Nobody has signed in to the app with this number yet",
+          );
+        const open = applicationsStore().find(
+          (a) =>
+            a.applicant.user_id === user.user_id &&
+            a.kind === body.kind &&
+            ["applied", "kyc_pending", "training"].includes(a.status),
+        );
+        if (open)
+          return problem(
+            409,
+            "partners.already_applied",
+            "This person already has an application",
+            {
+              application_id: open.id,
+            },
+          );
+        const partner = partnersStore().find(
+          (p) => p.user_id === user.user_id && p.kind === body.kind && p.status !== "left",
+        );
+        if (partner)
+          return problem(409, "partners.already_applied", "This person is already a partner", {
+            partner_id: partner.id,
+          });
+        const all = applicationsStore();
+        /** @type {AppRecord} */
+        const created = {
+          id: mockUuid("b320", 100 + all.length),
+          kind: body.kind,
+          status: "applied",
+          scope_type: "hub",
+          scope_id: HUB_ID,
+          hub_id: HUB_ID,
+          display_name: name,
+          reason: null,
+          partner_id: null,
+          submitted_at: new Date().toISOString(),
+          decided_at: null,
+          verified_at: null,
+          version: 1,
+          applicant: user,
+          documents: [],
+          trainings: {},
+          society: null,
+        };
+        all.push(created);
+        const {
+          applicant: _a,
+          documents: _d,
+          society: _s,
+          ...application
+        } = applicationOut(created);
+        return HttpResponse.json(application, { status: 201 });
+      }),
+  ),
+
   // GET /v1/hubs/{id}/partner-applications?status=&kind=&cursor=&limit= (M8 §3.1): the review queue, oldest submitted
   // first. `status` defaults to kyc_pending (every required document is in).
   http.get("*/v1/hubs/:hub/partner-applications", ({ request, params }) => {
