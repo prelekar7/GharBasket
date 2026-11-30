@@ -1950,6 +1950,9 @@
     "captain": "{captain} {time} पर्यंत दारापर्यंत आणतील",
     "captainNone": "तुमची कॅप्टन {time} पर्यंत दारापर्यंत आणतील",
     "delivered": "{time} ला पोहोचला",
+    "photoTitle": "तुमच्या दारातील फोटो",
+    "photoAt": "{time} वाजता काढला",
+    "photoGone": "फोटो आत्ता दाखवता येत नाही.",
     "about": "सुमारे {time}",
     "by": "{time} पर्यंत",
     "stage": {

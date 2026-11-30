@@ -4,6 +4,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScreenError } from "@/components/ScreenError.jsx";
+import { DoorPhoto } from "@/features/logistics/DoorPhoto.jsx";
 import { tiffinLeg, useDelivery, useLiveRoute } from "@/features/logistics/tracking.js";
 import { hhmm } from "@/features/orders/format.js";
 import { ProblemSheet } from "@/features/orders/ProblemSheet.jsx";
@@ -20,7 +21,8 @@ const TrackMap = lazy(() => import("@/components/TrackMap.jsx"));
  * yours. The customer never sees the rider. The map and the stops drop out while there is no stream.
  * A tiffin (M7 §3.7) has its own steps (no hub, no gate): the rider brings it from the kitchen, the
  * captain unless he delivers it himself, and the household gives its code at the door. While the
- * rider is near a kitchen the stream has no position: "on the way" and the ETA, no dot.
+ * rider is near a kitchen the stream has no position: "on the way" and the ETA, no dot. Once it is
+ * delivered with a photo, the household sees its own door photo (M7 §3.5, a 5-minute link).
  */
 // @ts-expect-error route paths are untyped in JavaScript (router plugin disableTypes)
 export const Route = createFileRoute("/_auth/_customer/orders_/$orderId/track")({
@@ -200,6 +202,7 @@ function Track() {
           {sub && <span className="text-sm leading-5 text-fg-secondary">{sub}</span>}
         </div>
       </section>
+      {delivery?.status === "delivered" && <DoorPhoto orderId={o.id} proof={delivery.proof} />}
       {tiffin && delivery?.delivery_code && o.status === "dispatched" && (
         <section className="flex flex-col gap-0.5 rounded-md bg-accent-soft px-3.5 py-3">
           <span className="text-sm leading-5 text-fg-secondary">{t("track.tiffin.codeTitle")}</span>

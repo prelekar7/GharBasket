@@ -1950,6 +1950,9 @@
     "captain": "{captain} {time} तक दरवाज़े तक लाएँगी",
     "captainNone": "आपकी कैप्टन {time} तक दरवाज़े तक लाएँगी",
     "delivered": "{time} पर पहुँचा",
+    "photoTitle": "आपके दरवाज़े की फ़ोटो",
+    "photoAt": "{time} पर ली गई",
+    "photoGone": "फ़ोटो अभी नहीं दिखाई जा सकती।",
     "about": "लगभग {time}",
     "by": "{time} तक",
     "stage": {
