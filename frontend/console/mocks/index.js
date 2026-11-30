@@ -13,6 +13,7 @@ import { hubsHandlers } from "./hubs.js";
 import { impactHandlers } from "./impact.js";
 import { intelHandlers } from "./intel.js";
 import { keptHandlers } from "./kept.js";
+import { kitsHandlers } from "./kits.js";
 import { logisticsHandlers } from "./logistics.js";
 import { notificationsHandlers } from "./notifications.js";
 import { opsBoardHandlers } from "./opsboard.js";
@@ -65,6 +66,7 @@ export const handlers = [
   ...procurementHandlers,
   ...receivingHandlers,
   ...recipesHandlers,
+  ...kitsHandlers,
   ...vendorsHandlers,
   ...wasteHandlers,
   ...stockHandlers,

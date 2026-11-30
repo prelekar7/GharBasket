@@ -374,13 +374,15 @@ export const catalogHandlers = [
     const url = new URL(request.url);
     const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 100);
     const offset = Number(url.searchParams.get("cursor")) || 0;
+    // `kind=kit` lists the kits (M2 §3.6), active or not; otherwise the switched-off products.
+    const kind = url.searchParams.get("kind");
     const all = catalogStore()
-      .products.filter((p) => !p.active)
+      .products.filter((p) => (kind ? p.kind === kind : !p.active))
       .sort((a, b) => a.names.en.localeCompare(b.names.en));
     return HttpResponse.json({
       items: all
         .slice(offset, offset + limit)
-        .map((p) => ({ ...productOut(p, "en"), active: false })),
+        .map((p) => ({ ...productOut(p, "en"), active: p.active })),
       next_cursor: offset + limit < all.length ? String(offset + limit) : null,
     });
   }),
