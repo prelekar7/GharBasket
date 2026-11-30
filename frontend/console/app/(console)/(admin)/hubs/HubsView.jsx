@@ -193,13 +193,35 @@ export function HubsView({ hubs, societies, currentId }) {
   );
 }
 
+/** A hub slug from its name: "Panvel hub" becomes "panvel". @param {string} name */
+const slugOf = (name) =>
+  name
+    .toLowerCase()
+    .replace(/\bhub\b/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+
+/** A decimal degree in [min, max], or null. @param {string} text @param {number} min @param {number} max */
+function degrees(text, min, max) {
+  const t = text.trim();
+  const n = /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : Number.NaN;
+  return n >= min && n <= max ? n : null;
+}
+
 /**
- * The "Add hub" sheet: a name and an address. The new hub has no service area until one is drawn.
+ * The "Add hub" sheet: name, slug, address and where the hub is (HubIn: `slug` and `location` are required). The new
+ * hub has no service area until one is drawn.
  * @param {{ open: boolean, onOpenChange: (open: boolean) => void, onCreated: (id: string) => void }} props
  */
 function AddHub({ open, onOpenChange, onCreated }) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [slug, setSlug] = useState("");
+  /** While true, the slug follows the name; typing in the slug field stops that. */
+  const [slugFollows, setSlugFollows] = useState(true);
+  const [lat, setLat] = useState("");
+  const [lng, setLng] = useState("");
   const [fields, setFields] = useState(/** @type {Record<string, string>} */ ({}));
   const [problem, setProblem] = useState("");
   const [busy, run] = useTransition();
@@ -208,15 +230,26 @@ function AddHub({ open, onOpenChange, onCreated }) {
   function add() {
     /** @type {Record<string, string>} */
     const errors = {};
-    if (!name.trim()) errors.name = "Enter the hub's name";
+    const at = { lat: degrees(lat, 6, 37), lng: degrees(lng, 68, 98) };
+    if (name.trim().length < 3) errors.name = "Enter the hub's name, at least 3 characters";
+    if (!/^[a-z0-9-]{3,40}$/.test(slug))
+      errors.slug = "3 to 40 lowercase letters, digits or hyphens";
     if (!address.trim()) errors.address = "Enter the hub's address";
+    if (at.lat === null) errors.lat = "A latitude in India, from 6 to 37";
+    if (at.lng === null) errors.lng = "A longitude in India, from 68 to 98";
     setFields(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0 || at.lat === null || at.lng === null) return;
     setProblem("");
-    const sig = JSON.stringify([name.trim(), address.trim()]);
+    const input = {
+      name: name.trim(),
+      slug,
+      address: address.trim(),
+      location: { lat: at.lat, lng: at.lng },
+    };
+    const sig = JSON.stringify(input);
     if (intent.current.sig !== sig) intent.current = { sig, key: crypto.randomUUID() };
     run(async () => {
-      const result = await createHub(intent.current.key, { name, address });
+      const result = await createHub(intent.current.key, input);
       if (!result.ok) {
         setFields(result.fields);
         setProblem(result.message);
@@ -226,6 +259,10 @@ function AddHub({ open, onOpenChange, onCreated }) {
       toast(`${name.trim()} added`);
       setName("");
       setAddress("");
+      setSlug("");
+      setSlugFollows(true);
+      setLat("");
+      setLng("");
       onOpenChange(false);
       onCreated(result.data.id);
     });
@@ -250,9 +287,24 @@ function AddHub({ open, onOpenChange, onCreated }) {
         label="Hub name"
         placeholder="Panvel hub"
         value={name}
-        onChange={setName}
+        onChange={(v) => {
+          setName(v);
+          if (slugFollows) setSlug(slugOf(v));
+        }}
         isInvalid={!!fields.name}
         errorMessage={fields.name}
+        className="max-w-none"
+      />
+      <TextField
+        label="Slug"
+        description="Its short name in links and exports. It never changes."
+        value={slug}
+        onChange={(v) => {
+          setSlugFollows(false);
+          setSlug(v);
+        }}
+        isInvalid={!!fields.slug}
+        errorMessage={fields.slug}
         className="max-w-none"
       />
       <TextField
@@ -263,6 +315,30 @@ function AddHub({ open, onOpenChange, onCreated }) {
         errorMessage={fields.address}
         className="max-w-none"
       />
+      <div className="grid grid-cols-2 gap-3">
+        <TextField
+          label="Latitude"
+          inputMode="decimal"
+          placeholder="19.0330"
+          value={lat}
+          onChange={setLat}
+          isInvalid={!!fields.lat}
+          errorMessage={fields.lat}
+        />
+        <TextField
+          label="Longitude"
+          inputMode="decimal"
+          placeholder="73.0297"
+          value={lng}
+          onChange={setLng}
+          isInvalid={!!fields.lng}
+          errorMessage={fields.lng}
+        />
+      </div>
+      <p className="text-sm leading-5 text-fg-secondary">
+        Where the hub building is. Copy it from a map app: a long press on the place shows both
+        numbers.
+      </p>
       {problem && (
         <p role="alert" className="text-sm leading-5 font-semibold text-danger">
           {problem}

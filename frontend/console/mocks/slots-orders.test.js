@@ -45,6 +45,7 @@ test("GET /v1/slots is SlotsOut: kind, start and end with seconds, available", a
     "id",
     "kind",
     "label",
+    "meal",
     "start",
   ]);
   const am = body.items.find((/** @type {{ id: string }} */ s) => s.id === SLOT_ID.am);
@@ -84,6 +85,7 @@ test("creating a slot: label and kind, 409 on a repeated label, 422 when it ends
     "id",
     "kind",
     "label",
+    "meal",
     "start",
   ]);
   assert.equal(
@@ -103,6 +105,40 @@ test("creating a slot: label and kind, 409 on a repeated label, 422 when it ends
     (await call("POST", "/v1/admin/slots", { body: slot })).body.code,
     "request.idempotency_key_required",
   );
+});
+
+test("a tiffin slot names its meal and a box slot has none (orders.slot_invalid)", async () => {
+  const slot = {
+    hub_id: KHARGHAR_HUB_ID,
+    label: "Lunch tiffins",
+    kind: "tiffin",
+    start: "12:00",
+    end: "13:30",
+    capacity: 40,
+  };
+  const post = (/** @type {object} */ body) =>
+    call("POST", "/v1/admin/slots", { body, key: crypto.randomUUID() });
+  assert.equal((await post(slot)).body.code, "orders.slot_invalid");
+  assert.equal(
+    (await post({ ...slot, label: "Box lunch", kind: "box", meal: "lunch" })).body.code,
+    "orders.slot_invalid",
+  );
+  assert.equal((await post({ ...slot, meal: "brunch" })).body.code, "request.invalid");
+  const made = await post({ ...slot, meal: "lunch" });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.meal, "lunch");
+});
+
+test("a switched-off slot can be switched back on", async () => {
+  const path = `/v1/admin/slots/${SLOT_ID.am}`;
+  assert.equal((await call("PATCH", path, { body: { active: false } })).status, 200);
+  const listed = async () =>
+    (await call("GET", "/v1/slots?date=2026-10-06")).body.items.some(
+      (/** @type {{ id: string }} */ s) => s.id === SLOT_ID.am,
+    );
+  assert.equal(await listed(), false);
+  assert.equal((await call("PATCH", path, { body: { active: true } })).status, 200);
+  assert.equal(await listed(), true);
 });
 
 test("PATCH a slot changes capacity and active only; times are refused", async () => {

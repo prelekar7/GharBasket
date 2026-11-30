@@ -5,9 +5,10 @@ import { safely } from "@/lib/admin/safe.js";
 import { apiPatch, apiPost } from "@/lib/api.js";
 
 /**
- * Adds a hub. It starts with no service area, until the area is drawn.
+ * Adds a hub (`POST /v1/admin/hubs`, a HubIn: name, slug, address and location are required; the timings, buffer and
+ * fees take the API's defaults). It starts with no service area, until the area is drawn.
  * @param {string} idempotencyKey one per distinct request
- * @param {{ name: string, address: string }} input
+ * @param {{ name: string, slug: string, address: string, location: { lat: number, lng: number } }} input
  */
 export async function createHub(idempotencyKey, input) {
   return safely(async () => {

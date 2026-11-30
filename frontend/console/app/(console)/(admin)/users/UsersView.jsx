@@ -267,9 +267,13 @@ function PersonCard({ person, fullPhone, limited, hubs, now, onBack }) {
         return;
       }
       key.current = null;
+      const label = `${/^[aeiou]/i.test(ROLE_LABEL[role]) ? "an" : "a"} ${ROLE_LABEL[role].toLowerCase()}`;
       // The grant has no id, so there is nothing to Undo with: a mistake is removed from the person's card.
+      // A number that has never signed in gets a pending grant (202): the role applies at their first sign-in.
       toast(
-        `${limited ? "They are" : `${first} is`} now ${/^[aeiou]/i.test(ROLE_LABEL[role]) ? "an" : "a"} ${ROLE_LABEL[role].toLowerCase()}`,
+        result.data.status === "pending"
+          ? `${limited ? "They" : first} will become ${label} when they first sign in`
+          : `${limited ? "They are" : `${first} is`} now ${label}`,
       );
     });
   }
