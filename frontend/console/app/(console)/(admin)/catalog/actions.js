@@ -18,7 +18,6 @@ const MESSAGES = {
   "catalog.kind_not_editable": "The console adds vegetables, fruits, staples and salads only.",
   "catalog.product_in_use":
     "Recipes still use this product, so it cannot be switched off. Change those recipes first.",
-  "catalog.kit_not_sellable": "Kits cannot be switched on until hubs can assemble them.",
   "request.idempotency_mismatch": "This save was already sent with other values. Press Save again.",
 };
 

@@ -600,12 +600,6 @@ export const catalogHandlers = [
         lang: s.lang,
         term: s.term,
       }));
-    if (body.active === true && !p.active && p.kind === "kit")
-      return problem(
-        409,
-        "catalog.kit_not_sellable",
-        "Kits cannot be sold until hubs can assemble them.",
-      );
     if (typeof body.active === "boolean") next.active = body.active;
 
     const [before, after] = [snapshot(p), snapshot(next)];
