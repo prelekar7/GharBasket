@@ -31,7 +31,7 @@ const recon = () =>
     /** @type {ReconItem[]} newest first, like the API */
     items: [
       {
-        id: "rec-2",
+        id: "0199bec0-0000-7000-8000-000000000002",
         kind: "amount_mismatch",
         status: "open",
         razorpay_ref: "pay_Nq3Zc8rWp5Yd07",
@@ -45,7 +45,7 @@ const recon = () =>
         resolution: null,
       },
       {
-        id: "rec-1",
+        id: "0199bec0-0000-7000-8000-000000000001",
         kind: "captured_not_credited",
         status: "open",
         razorpay_ref: "pay_Nq4xK7mT2vLb91",

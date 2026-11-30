@@ -1,7 +1,6 @@
 // The pickups mock answers with the real M7 section 3.6 shape and rules; the page's helpers read it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import {
   dayOptions,
   emptiesText,
@@ -9,6 +8,7 @@ import {
   tileTexts,
 } from "../app/(console)/(hub)/pickups/pickups.js";
 import { istDay } from "./adminShared.js";
+import { getResponse } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { pickupsHandlers } from "./pickups.js";
 

@@ -2,8 +2,8 @@
 // creation first, then every PATCH with the fields that changed, newest first.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { catalogHandlers } from "./catalog.js";
+import { getResponse } from "./contract.js";
 
 /**
  * @param {string} method @param {string} path

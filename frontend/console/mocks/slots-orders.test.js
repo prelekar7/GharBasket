@@ -1,7 +1,7 @@
 // Slots, delivery days and orders: the mocks answer with the real contract's fields and rules (M3, M4).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { cyclesHandlers } from "./cycles.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { SLOT_ID, SOCIETY_ID } from "./ids.js";
@@ -62,16 +62,18 @@ test("creating a slot: label and kind, 409 on a repeated label, 422 when it ends
     end: "14:00",
     capacity: 30,
   };
-  const old = await call("POST", "/v1/admin/slots", {
-    key: "k1",
-    body: {
-      hub_id: KHARGHAR_HUB_ID,
-      start_time: "12:00",
-      end_time: "14:00",
-      capacity: 30,
-      serves: "Boxes",
-    },
-  });
+  const old = await invalidOnPurpose(() =>
+    call("POST", "/v1/admin/slots", {
+      key: "k1",
+      body: {
+        hub_id: KHARGHAR_HUB_ID,
+        start_time: "12:00",
+        end_time: "14:00",
+        capacity: 30,
+        serves: "Boxes",
+      },
+    }),
+  );
   assert.equal(old.status, 422);
   assert.equal(old.body.code, "request.invalid");
   const made = await call("POST", "/v1/admin/slots", { key: "k2", body: slot });
@@ -102,7 +104,7 @@ test("creating a slot: label and kind, 409 on a repeated label, 422 when it ends
     "orders.slot_invalid",
   );
   assert.equal(
-    (await call("POST", "/v1/admin/slots", { body: slot })).body.code,
+    (await invalidOnPurpose(() => call("POST", "/v1/admin/slots", { body: slot }))).body.code,
     "request.idempotency_key_required",
   );
 });
@@ -123,7 +125,10 @@ test("a tiffin slot names its meal and a box slot has none (orders.slot_invalid)
     (await post({ ...slot, label: "Box lunch", kind: "box", meal: "lunch" })).body.code,
     "orders.slot_invalid",
   );
-  assert.equal((await post({ ...slot, meal: "brunch" })).body.code, "request.invalid");
+  assert.equal(
+    (await invalidOnPurpose(() => post({ ...slot, meal: "brunch" }))).body.code,
+    "request.invalid",
+  );
   const made = await post({ ...slot, meal: "lunch" });
   assert.equal(made.status, 201);
   assert.equal(made.body.meal, "lunch");
@@ -145,9 +150,11 @@ test("PATCH a slot changes capacity and active only; times are refused", async (
   const ok = await call("PATCH", `/v1/admin/slots/${SLOT_ID.pm}`, { body: { capacity: 55 } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.capacity, 55);
-  const times = await call("PATCH", `/v1/admin/slots/${SLOT_ID.pm}`, {
-    body: { capacity: 55, start: "18:00" },
-  });
+  const times = await invalidOnPurpose(() =>
+    call("PATCH", `/v1/admin/slots/${SLOT_ID.pm}`, {
+      body: { capacity: 55, start: "18:00" },
+    }),
+  );
   assert.equal(times.status, 422);
   assert.deepEqual(times.body.errors[0].loc, ["body", "start"]);
   const off = await call("PATCH", `/v1/admin/slots/${SLOT_ID.early}`, { body: { active: false } });
@@ -216,15 +223,21 @@ test("delivery days: weekday 0 is Monday, 1 to 3 items, the response carries eac
   assert.deepEqual(keys(read.body.items[0].slot), ["end", "id", "label", "start"]);
   const put = (/** @type {unknown} */ body, id = SOCIETY_ID["krishna-kunj"]) =>
     call("PUT", `/v1/admin/societies/${id}/delivery-days`, { key: crypto.randomUUID(), body });
-  assert.equal((await put({ slot_id: SLOT_ID.am, weekdays: [2] })).body.code, "request.invalid");
-  assert.equal((await put({ items: [] })).body.code, "request.invalid");
   assert.equal(
-    (await put({ items: [0, 1, 2, 3].map((weekday) => ({ weekday, slot_id: SLOT_ID.am })) }))
-      .status,
+    (await invalidOnPurpose(() => put({ slot_id: SLOT_ID.am, weekdays: [2] }))).body.code,
+    "request.invalid",
+  );
+  assert.equal((await invalidOnPurpose(() => put({ items: [] }))).body.code, "request.invalid");
+  assert.equal(
+    (
+      await invalidOnPurpose(() =>
+        put({ items: [0, 1, 2, 3].map((weekday) => ({ weekday, slot_id: SLOT_ID.am })) }),
+      )
+    ).status,
     422,
   );
   assert.equal(
-    (await put({ items: [{ weekday: 7, slot_id: SLOT_ID.am }] })).body.code,
+    (await invalidOnPurpose(() => put({ items: [{ weekday: 7, slot_id: SLOT_ID.am }] }))).body.code,
     "request.invalid",
   );
   assert.equal(

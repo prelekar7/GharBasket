@@ -1,7 +1,7 @@
 // The procurement mocks answer with the frozen M6 §3.3 shapes and quantity rules.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { addDays, mockToday } from "./hubops.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { procurementHandlers } from "./procurement.js";
@@ -122,7 +122,10 @@ test("dates outside the window and days with no plan are refused", async () => {
 test("editing a line needs If-Match, a reason for a quantity, and a valid quantity", async () => {
   const { body: plan } = await call("GET", `${HUB}/procurement-plans?date=${tomorrow}`);
   const path = `/v1/procurement-plans/${plan.id}/lines/${line(plan, "palak").product_id}`;
-  assert.equal((await call("PATCH", path, { body: { note: "x" } })).status, 428);
+  assert.equal(
+    (await invalidOnPurpose(() => call("PATCH", path, { body: { note: "x" } }))).status,
+    428,
+  );
   assert.equal(
     (await call("PATCH", path, { body: { note: "x" }, version: plan.version + 5 })).body.code,
     "request.version_mismatch",
@@ -243,8 +246,11 @@ test("purchase orders: generate, go stale on an edit, send, then lock the lines"
     "hub_ops.line_ordered",
   );
   assert.equal(
-    (await call("POST", `/v1/purchase-orders/${sent.body.id}/cancel`, { body: { reason: "x" } }))
-      .status,
+    (
+      await invalidOnPurpose(() =>
+        call("POST", `/v1/purchase-orders/${sent.body.id}/cancel`, { body: { reason: "x" } }),
+      )
+    ).status,
     422,
   );
   const cancelled = await call("POST", `/v1/purchase-orders/${sent.body.id}/cancel`, {
@@ -272,11 +278,13 @@ test("a franchise owner reads but does not edit; a missing key is refused", asyn
     { role: "franchise_owner", body: { note: "x" }, version: plan.version },
   );
   assert.equal(edit.status, 403);
-  const noKey = await getResponse(
-    procurementHandlers,
-    new Request(`http://mock.gharbasket.local/v1/procurement-plans/${plan.id}/purchase-orders`, {
-      method: "POST",
-    }),
+  const noKey = await invalidOnPurpose(() =>
+    getResponse(
+      procurementHandlers,
+      new Request(`http://mock.gharbasket.local/v1/procurement-plans/${plan.id}/purchase-orders`, {
+        method: "POST",
+      }),
+    ),
   );
   assert.ok(noKey);
   assert.equal((await noKey.json()).code, "request.idempotency_key_required");

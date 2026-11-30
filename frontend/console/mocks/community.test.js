@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { getResponse } from "msw";
 import { communityHandlers } from "./community.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { NGO_ID } from "./ids.js";
 
@@ -107,13 +107,15 @@ describe("point rates and drives", () => {
       body: { ...body, ends_on: "2026-11-01" },
     });
     assert.equal((await backwards.json()).code, "community.drive_dates_invalid");
-    const noKey = await getResponse(
-      handlers,
-      new Request("http://mock.gharbasket.local/v1/admin/drives", {
-        method: "POST",
-        headers: { "x-gb-role": "admin" },
-        body: "{}",
-      }),
+    const noKey = await invalidOnPurpose(() =>
+      getResponse(
+        handlers,
+        new Request("http://mock.gharbasket.local/v1/admin/drives", {
+          method: "POST",
+          headers: { "x-gb-role": "admin" },
+          body: "{}",
+        }),
+      ),
     );
     assert.equal(noKey?.status, 400);
   });
@@ -137,14 +139,15 @@ describe("point rates and drives", () => {
 
 describe("NGOs", () => {
   test("only admins add one; a coordinator lists only their own; it starts unverified", async () => {
-    assert.equal(
-      (await call("POST", "admin/ngos", { body: { name: "X", kind: "school" } })).status,
-      403,
-    );
-    const made = await call("POST", "admin/ngos", {
-      role: "admin",
-      body: { name: "Seva Shala", kind: "school", hub_ids: [KHARGHAR_HUB_ID] },
-    });
+    // NgoIn: what the Drives page sends (drives/actions.js addNgo).
+    const body = {
+      name: "Seva Shala",
+      kind: "school",
+      hub_ids: [KHARGHAR_HUB_ID],
+      accepts: ["items"],
+    };
+    assert.equal((await call("POST", "admin/ngos", { body })).status, 403);
+    const made = await call("POST", "admin/ngos", { role: "admin", body });
     assert.equal(made.status, 201);
     const ngo = await made.json();
     assert.equal(ngo.verified, false);
@@ -154,10 +157,12 @@ describe("NGOs", () => {
       own.items.map((/** @type {{ id: string }} */ n) => n.id),
       [NGO_ID.first],
     );
-    const bad = await call("POST", "admin/ngos", {
-      role: "admin",
-      body: { name: "", kind: "nope" },
-    });
+    const bad = await invalidOnPurpose(() =>
+      call("POST", "admin/ngos", {
+        role: "admin",
+        body: { name: "", kind: "nope" },
+      }),
+    );
     assert.equal(bad.status, 422);
   });
 });
@@ -211,7 +216,11 @@ describe("donations", () => {
   test("reject: a reason is needed, it earns nothing, and it cannot then be verified", async () => {
     const [second] = (await (await call("GET", "admin/donations?status=picked_up")).json()).items;
     assert.equal(
-      (await call("POST", `donations/${second.id}/reject`, { body: { reason: "nope" } })).status,
+      (
+        await invalidOnPurpose(() =>
+          call("POST", `donations/${second.id}/reject`, { body: { reason: "nope" } }),
+        )
+      ).status,
       422,
     );
     const done = await (
@@ -243,9 +252,12 @@ describe("changing point rates, NGOs and drives", () => {
       call("PUT", "admin/point-rates/clothes", { role, body });
     const rate = { points: 45, max_qty: 12.5, label };
     assert.equal((await put(rate, "hub_manager")).status, 403);
-    assert.equal((await put({ ...rate, points: 0 })).status, 422);
+    assert.equal((await invalidOnPurpose(() => put({ ...rate, points: 0 }))).status, 422);
     assert.equal((await put({ ...rate, max_qty: 12.3 })).status, 422);
-    assert.equal((await put({ ...rate, label: { en: "Clothes" } })).status, 422);
+    assert.equal(
+      (await invalidOnPurpose(() => put({ ...rate, label: { en: "Clothes" } }))).status,
+      422,
+    );
     assert.equal(
       (await call("PUT", "admin/point-rates/shoes", { ...ADMIN, body: rate })).status,
       404,
@@ -267,7 +279,11 @@ describe("changing point rates, NGOs and drives", () => {
     const path = `admin/ngos/${ngo.id}`;
     const patch = (/** @type {object} */ body, /** @type {number} */ version, role = "admin") =>
       call("PATCH", path, { role, body, headers: { "if-match": `"${version}"` } });
-    assert.equal((await call("PATCH", path, { ...ADMIN, body: { verified: true } })).status, 428);
+    assert.equal(
+      (await invalidOnPurpose(() => call("PATCH", path, { ...ADMIN, body: { verified: true } })))
+        .status,
+      428,
+    );
     const stale = await patch({ verified: true }, 99);
     assert.equal(stale.status, 412);
     assert.equal((await stale.json()).code, "request.version_mismatch");
@@ -281,7 +297,7 @@ describe("changing point rates, NGOs and drives", () => {
     const same = await (await patch({ verified: true }, body.version)).json();
     assert.equal(same.version, body.version, "nothing changed, so the version stays");
     assert.equal((await patch({}, 1, "hub_manager")).status, 403);
-    assert.equal((await patch({ kind: "zoo" }, body.version)).status, 422);
+    assert.equal((await invalidOnPurpose(() => patch({ kind: "zoo" }, body.version))).status, 422);
   });
 
   test("drive names are read per language and changed in all three at once; a description can be cleared to null", async () => {
@@ -303,8 +319,14 @@ describe("changing point rates, NGOs and drives", () => {
         body,
         headers: { "if-match": `"${drive.version}"`, "accept-language": "mr" },
       });
-    assert.equal((await patch(en, { name: { en: "Diwali drive", hi: "x" } })).status, 422);
-    assert.equal((await patch(en, { description: { en: "only English" } })).status, 422);
+    assert.equal(
+      (await invalidOnPurpose(() => patch(en, { name: { en: "Diwali drive", hi: "x" } }))).status,
+      422,
+    );
+    assert.equal(
+      (await invalidOnPurpose(() => patch(en, { description: { en: "only English" } }))).status,
+      422,
+    );
     const renamed = await (
       await patch(en, { name: { en: "Festival drive", hi: "उत्सव अभियान", mr: "सण मोहीम" } })
     ).json();
@@ -331,7 +353,7 @@ describe("changing point rates, NGOs and drives", () => {
     const shorter = await patch(diwali, { ends_on: "2026-10-20" });
     assert.equal(shorter.status, 422);
     assert.equal((await shorter.json()).code, "community.drive_dates_invalid");
-    assert.equal((await patch(diwali, { multiplier: 3.5 })).status, 422);
+    assert.equal((await invalidOnPurpose(() => patch(diwali, { multiplier: 3.5 }))).status, 422);
     assert.equal(
       (await patch(diwali, {}, "hub_manager")).status,
       403,

@@ -2,8 +2,8 @@
 // GET /v1/admin/refunds (M5 §3.8).
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { getResponse } from "msw";
 import { billingHandlers } from "./billing.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 
 /**
@@ -28,21 +28,21 @@ async function call(method, path, { role = "admin", body } = {}) {
 describe("reconciliation mocks", () => {
   test("the only write is POST …/resolve with a note: credit, investigate and check have no handler", async () => {
     for (const path of [
-      "admin/reconciliation/rec-1/credit",
-      "admin/reconciliation/rec-1/investigate",
+      "admin/reconciliation/0199bec0-0000-7000-8000-000000000001/credit",
+      "admin/reconciliation/0199bec0-0000-7000-8000-000000000001/investigate",
       "admin/reconciliation/check",
     ])
       assert.equal(await call("POST", path, { body: {} }), /** @type {any} */ (undefined), path);
   });
 
   test("resolve needs an admin and a note of 1 to 500 characters", async () => {
-    const path = "admin/reconciliation/rec-1/resolve";
+    const path = "admin/reconciliation/0199bec0-0000-7000-8000-000000000001/resolve";
     assert.equal(
       (await call("POST", path, { role: "hub_manager", body: { note: "ok" } })).status,
       403,
     );
     for (const note of [undefined, "", "x".repeat(501), 7]) {
-      const r = await call("POST", path, { body: { note } });
+      const r = await invalidOnPurpose(() => call("POST", path, { body: { note } }));
       assert.equal(r.status, 422, String(note));
       assert.equal((await r.json()).code, "request.invalid");
     }
@@ -53,7 +53,7 @@ describe("reconciliation mocks", () => {
     assert.deepEqual(Object.keys(page).sort(), ["items", "last_run", "next_cursor"]);
     assert.deepEqual(
       page.items.map((/** @type {{ id: string }} */ i) => i.id),
-      ["rec-2", "rec-1"],
+      ["0199bec0-0000-7000-8000-000000000002", "0199bec0-0000-7000-8000-000000000001"],
     );
     assert.deepEqual(Object.keys(page.last_run).sort(), [
       "checked",
@@ -62,7 +62,10 @@ describe("reconciliation mocks", () => {
       "scheduled_for",
       "status",
     ]);
-    assert.equal((await call("GET", "admin/reconciliation?status=nope")).status, 422);
+    assert.equal(
+      (await invalidOnPurpose(() => call("GET", "admin/reconciliation?status=nope"))).status,
+      422,
+    );
     assert.equal((await call("GET", "admin/reconciliation", { role: "hub_manager" })).status, 403);
   });
 
@@ -70,12 +73,16 @@ describe("reconciliation mocks", () => {
     const before = await (await call("GET", "admin/reconciliation?status=open")).json();
     assert.equal(before.items.length, 2);
 
-    const r = await call("POST", "admin/reconciliation/rec-1/resolve", {
-      body: { note: "Credited by hand, see adjustment 42" },
-    });
+    const r = await call(
+      "POST",
+      "admin/reconciliation/0199bec0-0000-7000-8000-000000000001/resolve",
+      {
+        body: { note: "Credited by hand, see adjustment 42" },
+      },
+    );
     assert.equal(r.status, 200);
     const item = await r.json();
-    assert.equal(item.id, "rec-1");
+    assert.equal(item.id, "0199bec0-0000-7000-8000-000000000001");
     assert.equal(item.status, "resolved");
     assert.equal(item.kind, "captured_not_credited");
     assert.equal(item.resolution.note, "Credited by hand, see adjustment 42");
@@ -83,19 +90,27 @@ describe("reconciliation mocks", () => {
     const after = await (await call("GET", "admin/reconciliation?status=open")).json();
     assert.deepEqual(
       after.items.map((/** @type {{ id: string }} */ i) => i.id),
-      ["rec-2"],
+      ["0199bec0-0000-7000-8000-000000000002"],
     );
     const all = await (await call("GET", "admin/reconciliation")).json();
     assert.equal(all.items.length, 2);
 
-    const again = await call("POST", "admin/reconciliation/rec-1/resolve", {
-      body: { note: "again" },
-    });
+    const again = await call(
+      "POST",
+      "admin/reconciliation/0199bec0-0000-7000-8000-000000000001/resolve",
+      {
+        body: { note: "again" },
+      },
+    );
     assert.equal(again.status, 409);
     assert.equal((await again.json()).code, "billing.recon_not_open");
-    const missing = await call("POST", "admin/reconciliation/nope/resolve", {
-      body: { note: "x" },
-    });
+    const missing = await call(
+      "POST",
+      "admin/reconciliation/0199ffff-0000-7000-8000-000000000000/resolve",
+      {
+        body: { note: "x" },
+      },
+    );
     assert.equal(missing.status, 404);
     assert.equal((await missing.json()).code, "billing.recon_not_found");
   });
@@ -162,7 +177,10 @@ test("reason and destination narrow the list; the refusals are the contract's", 
   const bank = await list(`?${HUB}&destination=source`);
   assert.ok(bank.body.items.length > 0);
   assert.ok(bank.body.items.every((/** @type {any} */ r) => r.to === "source" && r.refund_id));
-  assert.equal((await list(`?${HUB}&reason=nonsense`)).body.code, "request.invalid");
+  assert.equal(
+    (await invalidOnPurpose(() => list(`?${HUB}&reason=nonsense`))).body.code,
+    "request.invalid",
+  );
   assert.equal((await list(`?${HUB}&from=2026-08-01&to=2026-10-01`)).status, 422);
   assert.equal((await list(`?${HUB}&cursor=garbage`)).body.code, "request.invalid_cursor");
   assert.equal((await list("")).body.code, "orders.hub_required");

@@ -88,6 +88,20 @@ export const pricesHandlers = [
 A request no handler matches throws `ApiProblem` with `code: "mock.not_implemented"` that names the
 missing route.
 
+## Tests and the contract guard
+
+Mock tests import `getResponse` from `mocks/contract.js`, never from `msw` (`contract-guard.test.js` checks). Before a
+handler runs, the guard checks the request against `backend/api/openapi.json`:
+- `If-Match` and `Idempotency-Key` where the operation declares them (428, 400).
+- Path and query parameters, and any query parameter the operation does not take.
+- The JSON body against the requestBody schema: closed objects, required fields, types, enums, patterns, formats.
+
+A request that breaks the contract fails the test, with every field named. This way a mock cannot accept what the API
+refuses. A test that sends an invalid request on purpose, to test a mock's own refusal, wraps that call:
+`await invalidOnPurpose(() => call(...))`. It fails if nothing inside was invalid. Paths the contract does not have
+(proposals) are not checked. The guard only knows the schema: rules the service checks at run time, such as a field
+that may not be null, still belong in the handler.
+
 ## What exists
 
 | File | Endpoints |

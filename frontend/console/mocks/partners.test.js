@@ -1,7 +1,7 @@
 // The partner mocks answer with the real M8 shapes and rules (docs/modules/M8-partners.md §3.1, §3.3, §3.4).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { PARTNER_ID } from "./partner-ids.js";
 import { partnersHandlers } from "./partners.js";
@@ -53,13 +53,18 @@ test("a decision needs an Idempotency-Key, a reason to reject, and a hygiene gra
   const { body } = await call("GET", `${HUB}/partner-applications`);
   const kitchen = /** @type {any[]} */ (body.items).find((a) => a.kind === "kitchen");
   const url = `/v1/partner-applications/${kitchen.id}/decision`;
-  assert.equal((await call("POST", url, { body: { outcome: "approve" } })).status, 400);
+  assert.equal(
+    (await invalidOnPurpose(() => call("POST", url, { body: { outcome: "approve" } }))).status,
+    400,
+  );
   const noReason = await call("POST", url, { body: { outcome: "reject" }, key: "d1" });
   assert.equal(noReason.status, 422);
   assert.equal(noReason.body.code, "partners.reason_required");
   const noGrade = await call("POST", url, { body: { outcome: "approve" }, key: "d2" });
   assert.equal(noGrade.body.code, "partners.reason_required");
-  const bad = await call("POST", url, { body: { outcome: "maybe" }, key: "d3" });
+  const bad = await invalidOnPurpose(() =>
+    call("POST", url, { body: { outcome: "maybe" }, key: "d3" }),
+  );
   assert.equal(bad.body.code, "request.invalid");
   assert.deepEqual(bad.body.errors[0].loc, ["body", "outcome"]);
 });
@@ -240,8 +245,11 @@ test("the fairness read refuses other hubs, other roles and a bad runs value", a
   const other = "/v1/hubs/0199a000-0000-7000-8000-00000000a002/fairness";
   assert.equal((await call("GET", other)).body.code, "auth.forbidden");
   assert.equal((await call("GET", `${HUB}/fairness`, { role: "ngo_coordinator" })).status, 403);
-  assert.equal((await call("GET", `${HUB}/fairness?runs=0`)).body.code, "request.invalid");
-  assert.equal((await call("GET", `${HUB}/fairness?runs=101`)).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => call("GET", `${HUB}/fairness?runs=0`))).body.code,
+    "request.invalid",
+  );
+  assert.equal((await invalidOnPurpose(() => call("GET", `${HUB}/fairness?runs=101`))).status, 422);
 });
 
 test("the rate card lists each kind's rate in force, and an admin can schedule a new one", async () => {
@@ -289,8 +297,11 @@ test("rates are admin only, one basis per kind, never in the past and never a fr
     (await put({ ...rate, valid_from: "2020-01-01" })).body.code,
     "partners.rate_invalid",
   );
-  assert.equal((await put({ ...rate, amount_paise: 8.5 })).status, 422);
-  assert.equal((await put({ ...rate, amount_paise: 1_000_001 })).status, 422);
+  assert.equal((await invalidOnPurpose(() => put({ ...rate, amount_paise: 8.5 }))).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => put({ ...rate, amount_paise: 1_000_001 }))).status,
+    422,
+  );
   const unknown = await call("PUT", "/v1/hubs/0199a000-0000-7000-8000-00000000ffff/partner-rates", {
     role: "admin",
     body: { rates: [rate] },
@@ -302,7 +313,10 @@ test("a hub manager creates a rider or packer application for a person with no h
   const url = `${HUB}/partner-applications`;
   const body = { kind: "rider", phone_e164: "+919820011041", display_name: "Ravi" };
 
-  assert.equal((await call("POST", url, { body })).body.code, "request.idempotency_key_required");
+  assert.equal(
+    (await invalidOnPurpose(() => call("POST", url, { body }))).body.code,
+    "request.idempotency_key_required",
+  );
   assert.equal((await call("POST", url, { body, key: "k0", role: "franchise_owner" })).status, 403);
 
   const created = await call("POST", url, { body, key: "k1" });
@@ -345,7 +359,7 @@ test("creating an application for staff refuses the cases of M8 §3.1", async ()
     (await post({ ...ok, display_name: "R" })).body.code,
     "partners.display_name_invalid",
   );
-  const bad = await post({ ...ok, phone_e164: "98200", extra: 1 });
+  const bad = await invalidOnPurpose(() => post({ ...ok, phone_e164: "98200", extra: 1 }));
   assert.equal(bad.body.code, "request.invalid");
   assert.ok(bad.body.errors.length >= 2);
   // already a partner of that kind: Arjun Pawar is a rider

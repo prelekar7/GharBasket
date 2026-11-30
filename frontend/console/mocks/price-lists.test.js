@@ -2,9 +2,9 @@
 // ETag, a replace that needs If-Match, and a delete only for a list that has not started.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { todayIso } from "../lib/catalog.js";
 import { catalogHandlers } from "./catalog.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { pricesHandlers } from "./prices.js";
 
@@ -108,7 +108,10 @@ test("replacing a list needs If-Match, checks the version and the prices, and bu
       mrp_paise: i.mrp_paise,
     }),
   );
-  assert.equal((await call("PUT", `${BASE}/${id}`, { body: { items } })).status, 428);
+  assert.equal(
+    (await invalidOnPurpose(() => call("PUT", `${BASE}/${id}`, { body: { items } }))).status,
+    428,
+  );
   assert.equal(
     (await call("PUT", `${BASE}/${id}`, { body: { items }, ifMatch: '"7"' })).body.code,
     "catalog.version_conflict",

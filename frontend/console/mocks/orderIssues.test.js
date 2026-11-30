@@ -1,7 +1,7 @@
 // The issue-triage mocks keep M4 §3.6's shapes and refusals; the timeline is the JSON form of §3.3.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID, TALOJA_HUB_ID } from "./hubs.js";
 import { orderIssuesHandlers } from "./orderIssues.js";
 import { mockUuid } from "./util.js";
@@ -72,13 +72,15 @@ test("resolve refuses a credit above the maximum, with max_paise, and needs a no
   });
   assert.equal(bare.status, 422);
   assert.equal(bare.body.errors[0].loc.at(-1), "note");
-  const noKey = await getResponse(
-    orderIssuesHandlers,
-    new Request(`http://mock.gharbasket.local/v1/admin/order-issues/${TOMATO}/resolve`, {
-      method: "POST",
-      headers: { "x-gb-role": "admin", "content-type": "application/json" },
-      body: JSON.stringify({ outcome: "reject", note: "x" }),
-    }),
+  const noKey = await invalidOnPurpose(() =>
+    getResponse(
+      orderIssuesHandlers,
+      new Request(`http://mock.gharbasket.local/v1/admin/order-issues/${TOMATO}/resolve`, {
+        method: "POST",
+        headers: { "x-gb-role": "admin", "content-type": "application/json" },
+        body: JSON.stringify({ outcome: "reject", note: "x" }),
+      }),
+    ),
   );
   assert.equal(noKey?.status, 400);
 });

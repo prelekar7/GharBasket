@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { franchiseHandlers } from "./franchise.js";
 import { KHARGHAR_HUB_ID, TALOJA_HUB_ID } from "./hubs.js";
 import { SEED_ASSUMPTIONS } from "./pnl-data.js";
@@ -35,7 +35,7 @@ describe("assumptions", () => {
 
   test("PUT needs If-Match (428), a stale one is 412, a good one bumps the version and logs the change", async () => {
     const body = { ...SEED_ASSUMPTIONS, delivery_paise: 4200 };
-    const none = await call("PUT", assumptions, { body });
+    const none = await invalidOnPurpose(() => call("PUT", assumptions, { body }));
     assert.equal(none.status, 428);
     assert.equal((await none.json()).code, "request.precondition_required");
     const stale = await call("PUT", assumptions, { body, headers: { "if-match": '"0"' } });

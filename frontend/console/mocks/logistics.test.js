@@ -1,9 +1,9 @@
 // The logistics mocks answer with the real M7 shapes and rules (docs/modules/M7-logistics.md §3.1 to §3.4).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { firstEvent } from "../lib/sse.js";
 import { istDay } from "./adminShared.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { logisticsHandlers } from "./logistics.js";
 
@@ -65,9 +65,11 @@ test("vehicles list by label and a new one takes the defaults of its kind", asyn
 test("a vehicle needs a free label, sane limits and a rider of the hub", async () => {
   const dup = await call("POST", `${HUB}/vehicles`, { body: { label: "ev-1", kind: "cargo_3w" } });
   assert.equal(dup.status, 409);
-  const bad = await call("POST", `${HUB}/vehicles`, {
-    body: { label: "EV-9", kind: "cargo_3w", capacity_kg: 5, capacity_crates: 400 },
-  });
+  const bad = await invalidOnPurpose(() =>
+    call("POST", `${HUB}/vehicles`, {
+      body: { label: "EV-9", kind: "cargo_3w", capacity_kg: 5, capacity_crates: 400 },
+    }),
+  );
   assert.equal(bad.status, 422);
   assert.deepEqual(/** @type {any[]} */ (bad.body.errors).map((e) => e.loc.at(-1)).sort(), [
     "capacity_crates",
@@ -82,11 +84,19 @@ test("a vehicle needs a free label, sane limits and a rider of the hub", async (
   });
   assert.equal(rider.body.code, "logistics.rider_invalid");
   assert.equal(
-    (await send("POST", `${HUB}/vehicles`, { body: {}, role: "franchise_owner" })).status,
+    (
+      await invalidOnPurpose(() =>
+        send("POST", `${HUB}/vehicles`, { body: {}, role: "franchise_owner" }),
+      )
+    ).status,
     403,
   );
   assert.equal(
-    (await send("POST", `${HUB}/vehicles`, { body: { label: "x" }, key: "" })).status,
+    (
+      await invalidOnPurpose(() =>
+        send("POST", `${HUB}/vehicles`, { body: { label: "x" }, key: "" }),
+      )
+    ).status,
     400,
   );
 });
@@ -110,7 +120,10 @@ test("today's route is out with stops that carry the society's position, and its
   assert.equal(snapshot.route_id, summary.id);
   assert.ok(snapshot.position.lat && snapshot.position.age_s >= 0);
   assert.equal(snapshot.stops.length, 2);
-  assert.equal((await call("GET", "/v1/routes/nope")).body.code, "logistics.route_not_found");
+  assert.equal(
+    (await call("GET", "/v1/routes/0199ffff-0000-7000-8000-000000000000")).body.code,
+    "logistics.route_not_found",
+  );
 });
 
 test("tomorrow's plan has problems: publishing needs them accepted, then it replaces nothing and its routes publish", async () => {
@@ -176,7 +189,9 @@ test("deliveries are a page of Delivery rows, and a hub manager settles an order
       .code,
     "logistics.not_undelivered",
   );
-  const noNote = await call("POST", url(triage.order_id), { body: { outcome: "refund" } });
+  const noNote = await invalidOnPurpose(() =>
+    call("POST", url(triage.order_id), { body: { outcome: "refund" } }),
+  );
   assert.equal(noNote.status, 422);
   assert.equal(noNote.body.errors[0].loc.at(-1), "note");
   const tooMuch = await call("POST", url(triage.order_id), {
@@ -212,7 +227,7 @@ test("a vehicle is edited, deactivated and activated with If-Match; only a chang
   const patch = (/** @type {object} */ body, /** @type {number | null} */ version) =>
     call("PATCH", `/v1/vehicles/${ev2.id}`, { body, version });
 
-  assert.equal((await patch({ active: false }, null)).status, 428);
+  assert.equal((await invalidOnPurpose(() => patch({ active: false }, null))).status, 428);
   const stale = await patch({ active: false }, v0 + 5);
   assert.deepEqual([stale.status, stale.body.code], [412, "request.version_mismatch"]);
 
@@ -229,7 +244,9 @@ test("a vehicle is edited, deactivated and activated with If-Match; only a chang
     ["EV-2B", 380, null, v0 + 2],
   );
   assert.equal((await patch({ label: "ev-1" }, v0 + 2)).body.code, "logistics.vehicle_label_taken");
-  const bad = await patch({ registration: "mh 46", capacity_crates: 400 }, v0 + 2);
+  const bad = await invalidOnPurpose(() =>
+    patch({ registration: "mh 46", capacity_crates: 400 }, v0 + 2),
+  );
   assert.equal(bad.status, 422);
   assert.deepEqual(/** @type {any[]} */ (bad.body.errors).map((e) => e.loc.at(-1)).sort(), [
     "capacity_crates",
@@ -253,7 +270,10 @@ test("a vehicle is edited, deactivated and activated with If-Match; only a chang
     role: "franchise_owner",
   });
   assert.equal(franchise.status, 403);
-  const gone = await call("PATCH", "/v1/vehicles/nope", { body: {}, version: 1 });
+  const gone = await call("PATCH", "/v1/vehicles/0199ffff-0000-7000-8000-000000000000", {
+    body: {},
+    version: 1,
+  });
   assert.equal(gone.body.code, "logistics.vehicle_not_found");
 });
 
@@ -267,7 +287,7 @@ test("a route's rider and van change before the route starts, with If-Match, and
   const patch = (/** @type {object} */ body, /** @type {number | null} */ version) =>
     call("PATCH", `/v1/routes/${second.id}`, { body, version });
 
-  assert.equal((await patch({ rider_user_id: SUNIL }, null)).status, 428);
+  assert.equal((await invalidOnPurpose(() => patch({ rider_user_id: SUNIL }, null))).status, 428);
   assert.equal((await patch({ rider_user_id: SUNIL }, v0 + 1)).status, 412);
   const set = await patch({ rider_user_id: SUNIL }, v0);
   assert.deepEqual(
@@ -305,7 +325,15 @@ test("a route's rider and van change before the route starts, with If-Match, and
     role: "admin",
   });
   assert.equal(admin.status, 403);
-  assert.equal((await call("PATCH", "/v1/routes/nope", { body: {}, version: 1 })).status, 404);
+  assert.equal(
+    (
+      await call("PATCH", "/v1/routes/0199ffff-0000-7000-8000-000000000000", {
+        body: {},
+        version: 1,
+      })
+    ).status,
+    404,
+  );
 });
 
 test("a hub manager switches a stop to rider mode for the day, unless it was handed over", async () => {
@@ -319,7 +347,7 @@ test("a hub manager switches a stop to rider mode for the day, unless it was han
     role = "hub_manager",
   ) => call("PATCH", `/v1/stops/${stopId}`, { body: { rider_mode: true }, version, role });
 
-  assert.equal((await patch(stop.id, null)).status, 428);
+  assert.equal((await invalidOnPurpose(() => patch(stop.id, null))).status, 428);
   assert.equal((await patch(stop.id, detail.version + 1)).body.code, "request.version_mismatch");
   assert.equal((await patch(stop.id, detail.version, "admin")).status, 403);
   const done = await patch(stop.id, detail.version);
@@ -334,7 +362,10 @@ test("a hub manager switches a stop to rider mode for the day, unless it was han
   const out = (await call("GET", `/v1/routes/${today.id}`)).body;
   const handed = out.stops.find((/** @type {any} */ s) => s.status === "handed_over");
   assert.equal((await patch(handed.id, out.version)).body.code, "logistics.already_handed_over");
-  assert.equal((await patch("nope", 1)).body.code, "logistics.stop_not_found");
+  assert.equal(
+    (await patch("0199ffff-0000-7000-8000-000000000000", 1)).body.code,
+    "logistics.stop_not_found",
+  );
 });
 
 test("today's lunch tiffin route is a tiffin route on a two-wheeler, kitchen first, and lists apart from the boxes (§3.7)", async () => {
@@ -414,7 +445,9 @@ test("a tiffin route's rider and van change like a box route's, to a two-wheeler
 });
 
 test("a tiffin solve is its own plan: it runs beside the box plan and publishing it leaves the boxes alone", async () => {
-  const bad = await call("POST", `${HUB}/route-plans`, { body: { date: TODAY, kind: "dinner" } });
+  const bad = await invalidOnPurpose(() =>
+    call("POST", `${HUB}/route-plans`, { body: { date: TODAY, kind: "dinner" } }),
+  );
   assert.equal(bad.status, 422);
   const started = await call("POST", `${HUB}/route-plans`, {
     body: { date: TODAY, kind: "tiffin" },

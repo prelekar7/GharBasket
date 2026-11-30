@@ -1,8 +1,8 @@
 // The recipes admin mocks serve the contract's shapes and refusals (M2 §3.3).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
 import { catalogHandlers, catalogStore } from "./catalog.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { recipesHandlers } from "./recipes.js";
 
 const handlers = [...catalogHandlers, ...recipesHandlers];
@@ -70,7 +70,7 @@ test("one recipe carries its ETag, steps and reviews; unknown id is 404", async 
   assert.equal(headers.get("etag"), `"${body.version}"`);
   assert.ok(Array.isArray(body.steps));
   assert.deepEqual(Object.keys(body.reviews).sort(), ["diabetic_ok", "fasting_ok"]);
-  const miss = await call("GET", "/v1/admin/recipes/nope");
+  const miss = await call("GET", "/v1/admin/recipes/0199ffff-0000-7000-8000-000000000000");
   assert.equal(miss.status, 404);
   assert.equal(miss.body.code, "catalog.recipe_not_found");
 });
@@ -79,7 +79,8 @@ test("PATCH needs If-Match: 428 without, 412 when stale, 200 and version + 1 whe
   const id = await firstId();
   const patch = { servings: 5 };
   assert.equal(
-    (await call("PATCH", `/v1/admin/recipes/${id}`, { body: patch })).body.code,
+    (await invalidOnPurpose(() => call("PATCH", `/v1/admin/recipes/${id}`, { body: patch }))).body
+      .code,
     "request.precondition_required",
   );
   const stale = await call("PATCH", `/v1/admin/recipes/${id}`, { body: patch, ifMatch: '"99"' });
@@ -121,7 +122,8 @@ test("a catalog editor may PATCH names and the curated flags only, and the flag 
 
 test("create: Idempotency-Key, 201 at version 1, then the refusals", async () => {
   assert.equal(
-    (await call("POST", "/v1/admin/recipes", { body: newRecipe() })).body.code,
+    (await invalidOnPurpose(() => call("POST", "/v1/admin/recipes", { body: newRecipe() }))).body
+      .code,
     "request.idempotency_key_required",
   );
   assert.equal(
@@ -159,7 +161,10 @@ test("create: Idempotency-Key, 201 at version 1, then the refusals", async () =>
   assert.deepEqual(unit.body.product_ids, [productId("bhindi")]);
   const unknown = await call("POST", "/v1/admin/recipes", {
     key: "r5",
-    body: newRecipe({ slug: "ghost", ingredients: [{ product_id: "nope", qty: 1, unit: "g" }] }),
+    body: newRecipe({
+      slug: "ghost",
+      ingredients: [{ product_id: "0199ffff-0000-7000-8000-000000000000", qty: 1, unit: "g" }],
+    }),
   });
   assert.equal(unknown.body.code, "catalog.product_unknown");
   const side = await call("POST", "/v1/admin/recipes", {
@@ -167,14 +172,16 @@ test("create: Idempotency-Key, 201 at version 1, then the refusals", async () =>
     body: newRecipe({ slug: "bad-side", sides: ["masoor-dal"] }),
   });
   assert.equal(side.body.code, "catalog.side_invalid");
-  const field = await call("POST", "/v1/admin/recipes", {
-    key: "r7",
-    body: newRecipe({
-      slug: "bad-qty",
-      cook_minutes: 2,
-      ingredients: [{ product_id: productId("bhindi"), qty: 0, unit: "g" }],
+  const field = await invalidOnPurpose(() =>
+    call("POST", "/v1/admin/recipes", {
+      key: "r7",
+      body: newRecipe({
+        slug: "bad-qty",
+        cook_minutes: 2,
+        ingredients: [{ product_id: productId("bhindi"), qty: 0, unit: "g" }],
+      }),
     }),
-  });
+  );
   assert.equal(field.status, 422);
   assert.equal(field.body.code, "request.invalid");
   assert.deepEqual(

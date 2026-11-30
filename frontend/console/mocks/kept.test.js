@@ -1,7 +1,7 @@
 // The kept-items and returned-bag mocks answer with the built M6 §3.5 shapes and refusals.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { BAG_FIRST_MISS, BAG_RETURNED, keptHandlers } from "./kept.js";
 
@@ -42,13 +42,16 @@ test("kept items come by society, then flat, with the contract's fields", async 
     [...keys].sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
   );
   assert.ok(items.every((/** @type {any} */ i) => i.status === "kept"));
-  assert.equal((await call("GET", `${HUB}/kept-items?status=nope`)).status, 422);
+  assert.equal(
+    (await invalidOnPurpose(() => call("GET", `${HUB}/kept-items?status=nope`))).status,
+    422,
+  );
 });
 
 test("marking an item lost needs a note and a key, and leaves the shelf", async () => {
   const [item] = await kept();
   const path = `${HUB}/kept-items/${item.id}/lost`;
-  assert.equal((await call("POST", path, { body: {} })).status, 422);
+  assert.equal((await invalidOnPurpose(() => call("POST", path, { body: {} }))).status, 422);
   const done = await call("POST", path, { body: { note: "Not on the shelf" } });
   assert.equal(done.status, 200);
   assert.equal(done.body.status, "lost");
@@ -116,13 +119,15 @@ test("a bag scan is refused when the bag is unknown, not back yet, empty or key-
   assert.equal(miss.body.code, "hub_ops.bag_not_returned");
   assert.equal((await call("POST", `${HUB}/returned-bags`, { body: { bag_qr: "" } })).status, 422);
   const headers = { "x-gb-role": "hub_manager", "content-type": "application/json" };
-  const noKey = await getResponse(
-    keptHandlers,
-    new Request(`http://mock.gharbasket.local${HUB}/returned-bags`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ bag_qr: BAG_RETURNED }),
-    }),
+  const noKey = await invalidOnPurpose(() =>
+    getResponse(
+      keptHandlers,
+      new Request(`http://mock.gharbasket.local${HUB}/returned-bags`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ bag_qr: BAG_RETURNED }),
+      }),
+    ),
   );
   assert.equal(noKey?.status, 400);
 });

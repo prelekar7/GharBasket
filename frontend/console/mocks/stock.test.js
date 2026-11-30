@@ -1,7 +1,7 @@
 // The inventory and lot-count mocks answer with the built M6 §3.4 shapes and refusals.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getResponse } from "msw";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
 import { stockHandlers } from "./stock.js";
 
@@ -95,7 +95,10 @@ test("a count is refused for a bad quantity, a short reason, an unknown lot or a
     (await post({ qty_on_hand: 1.2345, reason: "Shelf count" })).body.code,
     "hub_ops.qty_invalid",
   );
-  assert.equal((await post({ qty_on_hand: 1, reason: "no" })).body.code, "request.invalid");
+  assert.equal(
+    (await invalidOnPurpose(() => post({ qty_on_hand: 1, reason: "no" }))).body.code,
+    "request.invalid",
+  );
   assert.equal(
     (await post({ qty_on_hand: 1, reason: "Shelf count" }, "franchise_owner")).status,
     403,

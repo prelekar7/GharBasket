@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { getResponse } from "msw";
 import { planFestivalSave } from "../lib/festivals.js";
+import { getResponse, invalidOnPurpose } from "./contract.js";
 import { festivalsHandlers } from "./festivals.js";
 
 let keys = 0;
@@ -76,13 +76,15 @@ describe("festival mocks, one row per day", () => {
       (await call("POST", "admin/festivals", { role: "hub_manager", body: create() })).status,
       403,
     );
-    const noKey = await getResponse(
-      festivalsHandlers,
-      new Request("http://mock.gharbasket.local/v1/admin/festivals", {
-        method: "POST",
-        headers: { "x-gb-role": "admin", "content-type": "application/json" },
-        body: JSON.stringify(create()),
-      }),
+    const noKey = await invalidOnPurpose(() =>
+      getResponse(
+        festivalsHandlers,
+        new Request("http://mock.gharbasket.local/v1/admin/festivals", {
+          method: "POST",
+          headers: { "x-gb-role": "admin", "content-type": "application/json" },
+          body: JSON.stringify(create()),
+        }),
+      ),
     );
     assert.equal(noKey?.status, 400);
     const names = await call("POST", "admin/festivals", {
@@ -91,7 +93,11 @@ describe("festival mocks, one row per day", () => {
     assert.equal(names.status, 422);
     assert.equal((await names.json()).code, "catalog.names_incomplete");
     assert.equal(
-      (await call("POST", "admin/festivals", { body: create({ code: "Bad Code" }) })).status,
+      (
+        await invalidOnPurpose(() =>
+          call("POST", "admin/festivals", { body: create({ code: "Bad Code" }) }),
+        )
+      ).status,
       422,
     );
   });
