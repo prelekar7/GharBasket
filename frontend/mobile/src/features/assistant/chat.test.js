@@ -15,6 +15,7 @@ import {
 } from "@/features/assistant/chat.js";
 import { ApiError, request } from "@/lib/api.js";
 import { mockFetch } from "@/mocks/index.js";
+import { skipContractGuard } from "@/test/contractGuard.js";
 
 // The chat's real request functions run against the mock API (vitest.config.js turns it on), and the mock
 // refuses what backend/api/openapi.json refuses (MessageIn forbids extra fields), so a drift fails here.
@@ -70,6 +71,7 @@ describe("Ghar Saathi request bodies (openapi.json MessageIn, ConfirmOut, Propos
   });
 
   it("is refused for a field the contract does not have, like the API (422 request.invalid)", async () => {
+    skipContractGuard(1); // on purpose: the mock's own refusal of an unknown field
     const res = await mockFetch(
       new Request("http://localhost/v1/assistant/messages", {
         method: "POST",

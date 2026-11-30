@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 import { tiffinMenuId } from "./orders.js";
+import { LATA_ID } from "./packer.js";
 import { DOOR_MS, deliveryStage, restartTrip, TODAY_BOX_ID, TRIP_MS } from "./tracking.js";
 
 /** @param {string} method @param {string} path @param {object} [body] @param {Record<string, string>} [headers] */
@@ -178,7 +180,7 @@ describe("tiffin orders", () => {
     expect(Object.keys(list[0]).sort()).toEqual([...SUMMARY].sort());
     const o = await (await get(`/v1/orders/${list[0].id}`)).json();
     expect(o).toMatchObject({
-      kitchen: { partner_id: "kit-lata" },
+      kitchen: { partner_id: LATA_ID },
       tiffin: { meal: "lunch", menu_id: menu("2026-10-07") },
     });
     expect(o.tiffin.dishes.map((/** @type {{ name: string }} */ d) => d.name)).toEqual([
@@ -230,7 +232,7 @@ describe("tiffin orders", () => {
     const twice = await post("/v1/orders", body, "t-4");
     expect(twice.status).toBe(409);
     expect(await twice.json()).toMatchObject({ code: "orders.tiffin_already_booked" });
-    const unknown = await post("/v1/orders", { ...body, menu_id: "kit-lata" }, "t-5");
+    const unknown = await post("/v1/orders", { ...body, menu_id: crypto.randomUUID() }, "t-5");
     expect([unknown.status, (await unknown.json()).code]).toEqual([422, "orders.menu_unknown"]);
     const many = await post(
       "/v1/orders",
@@ -269,7 +271,7 @@ describe("rating a delivered tiffin (HcRate, M8 §3.5)", () => {
     expect((await again.json()).code).toBe("partners.rating_exists");
     expect(await (await get(`/v1/ratings?order_id=${id}`)).json()).toMatchObject({
       order_id: id,
-      partner_id: "kit-lata",
+      partner_id: LATA_ID,
       score: 5,
       comment: "Hot and on time",
       created_at: expect.any(String),
@@ -282,6 +284,7 @@ describe("rating a delivered tiffin (HcRate, M8 §3.5)", () => {
     const box = await post("/v1/ratings", { order_id: TODAY_BOX_ID, score: 4 }, "rate-4");
     expect([box.status, (await box.json()).code]).toEqual([404, "partners.rating_not_found"]);
     expect((await get(`/v1/ratings?order_id=${TODAY_BOX_ID}`)).status).toBe(404);
+    skipContractGuard(2); // on purpose: a score over 5, then no Idempotency-Key
     expect((await post("/v1/ratings", { order_id: id, score: 6 }, "rate-5")).status).toBe(422);
     expect((await call("POST", "/v1/ratings", { order_id: id, score: 4 })).status).toBe(400);
   });

@@ -49,9 +49,16 @@ const all = [
 /**
  * Answers a request from the MSW handlers without a service worker, so mocks work the same in
  * the PWA and inside Capacitor and never clash with our own service worker. Unmatched requests
- * go to the network.
+ * go to the network. Under test, every request is first checked against the real API contract
+ * (test/contractGuard.js, installed by test/setup.js): one the API would refuse gets the API's
+ * refusal, and the test fails.
  * @param {Request} request
  */
 export async function mockFetch(request) {
+  const guard = /** @type {{ __gbContractGuard?: (r: Request) => Promise<Response | null> }} */ (
+    globalThis
+  ).__gbContractGuard;
+  const refused = guard ? await guard(request) : null;
+  if (refused) return refused;
   return (await getResponse(all, request)) ?? fetch(request);
 }

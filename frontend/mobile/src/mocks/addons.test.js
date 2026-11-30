@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { ADDON_BOX_ID, closeAddons, feedbackOf } from "./addons.js";
 import { PRODUCTS } from "./catalog.js";
 import { mockFetch } from "./index.js";
@@ -69,6 +70,7 @@ describe("POST /v1/orders/{id}/addons", () => {
     const replay = await addons({ items: [{ product_id: egg, qty: 1 }] });
     expect(replay.status).toBe(200);
     expect((await replay.json()).version).toBe(2);
+    skipContractGuard(2); // on purpose: no key, then no If-Match (and no lines)
     const noKey = await call(
       "POST",
       `/v1/orders/${ADDON_BOX_ID}/addons`,
@@ -89,14 +91,16 @@ describe("POST /v1/orders/{id}/addons", () => {
     expect((await (await addons({ items: [{ product_id: egg, qty: 1 }] }, 9)).json()).code).toBe(
       "request.version_mismatch",
     );
+    skipContractGuard(1); // on purpose: 21 is over the API's maximum
     expect((await (await addons({ items: [{ product_id: egg, qty: 21 }] })).json()).code).toBe(
       "orders.qty_invalid",
     );
     expect((await (await addons({ items: [{ product_id: tomato, qty: 1 }] })).json()).code).toBe(
       "orders.qty_invalid",
     );
-    const unknown = await (await addons({ items: [{ product_id: "nope", qty: 1 }] })).json();
-    expect(unknown).toMatchObject({ code: "orders.product_unknown", product_ids: ["nope"] });
+    const nope = crypto.randomUUID();
+    const unknown = await (await addons({ items: [{ product_id: nope, qty: 1 }] })).json();
+    expect(unknown).toMatchObject({ code: "orders.product_unknown", product_ids: [nope] });
     closeAddons();
     const late = await addons({ items: [{ product_id: milk, qty: 1 }] });
     expect(late.status).toBe(409);
@@ -137,13 +141,14 @@ describe("POST /v1/cycles/{id}/feedback", () => {
       await feedback(CYCLE_LAST_WEEK, { items: [{ product_id: egg, signal: "wasted" }] })
     ).json();
     expect(stray.code).toBe("subscriptions.product_unknown");
+    skipContractGuard(2); // on purpose: a signal the API does not have, then no key
     const bad = await feedback(CYCLE_LAST_WEEK, {
       items: [{ product_id: BOX_PRODUCT, signal: "meh" }],
     });
     expect(bad.status).toBe(422);
     const noKey = await call("POST", `/v1/cycles/${CYCLE_LAST_WEEK}/feedback`, { items });
     expect(noKey.status).toBe(400);
-    expect((await (await feedback("other-cycle", { items })).json()).code).toBe(
+    expect((await (await feedback(crypto.randomUUID(), { items })).json()).code).toBe(
       "subscriptions.no_cycle",
     );
   });

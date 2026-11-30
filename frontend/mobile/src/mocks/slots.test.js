@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 import { FULL_KEY, MORNING, SLOTS } from "./slotData.js";
-import { resetCycle } from "./subscriptions.js";
+import { resetCycle, uid } from "./subscriptions.js";
 import { TODAY_BOX_ID } from "./tracking.js";
 
 const call = (
@@ -17,7 +18,9 @@ const call = (
       body: body && JSON.stringify(body),
     }),
   );
-const quote = () => call("POST", "/v1/cycles/c/slot-quotes", {});
+/** The demo week's cycle id, as GET /v1/cycles/current gives it. */
+const CYCLE = uid("cycle-2026-10-05");
+const quote = () => call("POST", `/v1/cycles/${CYCLE}/slot-quotes`, {});
 const move = (
   /** @type {any} */ q,
   /** @type {string} */ slot,
@@ -25,7 +28,7 @@ const move = (
 ) =>
   call(
     "PUT",
-    "/v1/cycles/c/slot",
+    `/v1/cycles/${CYCLE}/slot`,
     { slot_id: slot, quote_id: q.id },
     version ? { "if-match": version } : {},
   );
@@ -106,6 +109,7 @@ describe("PUT /v1/cycles/{id}/slot", () => {
 
   it("answers 428 without If-Match and 412 with a stale version", async () => {
     const q = await (await quote()).json();
+    skipContractGuard(1); // on purpose: no If-Match
     expect((await (await move(q, LATE, null)).json()).code).toBe("request.precondition_required");
     expect((await (await move(q, LATE, '"9"')).json()).code).toBe("subscriptions.version_conflict");
   });

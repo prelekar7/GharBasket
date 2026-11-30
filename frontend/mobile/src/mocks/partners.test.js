@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isoWeek } from "@/features/partners/earnings.js";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
+import { LATA_ID } from "./packer.js";
 import { MODULES, REQUIRED } from "./trainingModules.js";
 
 const call = async (
@@ -44,6 +46,7 @@ describe("partner applications (M8 §3.1)", () => {
     const none = await call("GET", "/v1/partner-applications/me");
     expect(none.status).toBe(404);
     expect((await none.json()).code).toBe("partners.application_not_found");
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     expect((await call("POST", "/v1/partner-applications", { kind: "kitchen" })).status).toBe(400);
     const bad = await call("POST", "/v1/partner-applications", { kind: "cook" }, key());
     expect((await bad.json()).code).toBe("partners.kind_invalid");
@@ -92,7 +95,7 @@ describe("partner applications (M8 §3.1)", () => {
       application_id: app.id,
     });
     expect((await (await call("GET", "/v1/partner-applications/me")).json()).id).toBe(app.id);
-    expect((await call("GET", "/v1/partner-applications/nope")).status).toBe(404);
+    expect((await call("GET", `/v1/partner-applications/${crypto.randomUUID()}`)).status).toBe(404);
   });
 
   it("needs a household, and a captain applies only for her own society", async () => {
@@ -107,6 +110,7 @@ describe("partner applications (M8 §3.1)", () => {
       key(),
     );
     expect((await away.json()).code).toBe("partners.captain_not_resident");
+    skipContractGuard(1); // on purpose: not an id
     const hub = await call(
       "POST",
       "/v1/partner-applications",
@@ -211,10 +215,11 @@ describe("partner applications (M8 §3.1)", () => {
     ).toMatchObject({
       status: "submitted",
     });
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     expect((await call("POST", "/v1/kyc-documents", { application_id: app.id }, {})).status).toBe(
       400,
     );
-    expect((await send({ application_id: "nope", doc_type: "pan" })).status).toBe(404);
+    expect((await send({ application_id: crypto.randomUUID(), doc_type: "pan" })).status).toBe(404);
   });
 
   it("goes from documents to the hub's review, then training, to verified", async () => {
@@ -366,6 +371,7 @@ describe("training (M8 §3.2)", () => {
       /** @type {object} */ body,
       /** @type {Record<string, string>} */ headers = key(),
     ) => call("POST", "/v1/trainings/rider_safety/complete", body, headers);
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     expect((await complete({ version: 1, answers: answers("rider_safety") }, {})).status).toBe(400);
     expect((await complete({ version: 2, answers: answers("rider_safety") })).status).toBe(409);
     const stale = await (await complete({ version: 2, answers: [] })).json();
@@ -435,7 +441,7 @@ describe("training (M8 §3.2)", () => {
 
 describe("Know your cook card (M8 §3.5)", () => {
   it("shows the kitchen's checks and no phone, address or KYC detail", async () => {
-    const res = await call("GET", "/v1/partners/kit-lata/card");
+    const res = await call("GET", `/v1/partners/${LATA_ID}/card`);
     expect(res.status).toBe(200);
     const card = await res.json();
     expect(Object.keys(card).sort()).toEqual(
@@ -449,7 +455,7 @@ describe("Know your cook card (M8 §3.5)", () => {
       rating: { count: 23 },
       photo_url: null,
     });
-    expect((await call("GET", "/v1/partners/nope/card")).status).toBe(404);
+    expect((await call("GET", `/v1/partners/${crypto.randomUUID()}/card`)).status).toBe(404);
   });
 });
 

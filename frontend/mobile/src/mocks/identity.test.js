@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { householdBody } from "@/features/onboarding/submit.js";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { mockFetch } from "./index.js";
 
 /** @param {string} phone */
@@ -95,6 +96,7 @@ describe("POST /v1/households (onboarding in one call, M1)", () => {
 
   it("answers the contract's errors", async () => {
     await signIn(NEW_PHONE);
+    skipContractGuard(2); // on purpose: no Idempotency-Key, then a field the API does not have
     expect((await call("POST", "/v1/households", body())).status).toBe(400);
     const extra = await create({ ...body(), size: 2 });
     expect(await extra.json()).toMatchObject({
@@ -197,8 +199,10 @@ describe("household edits (M1)", () => {
     expect(h).toMatchObject({ size: 4, version: 1 });
     const patch = (/** @type {object} */ b, /** @type {Record<string, string>} */ headers) =>
       call("PATCH", `/v1/households/${h.id}`, b, headers);
+    skipContractGuard(1); // on purpose: no If-Match
     expect((await patch({ diet: "egg" }, {})).status).toBe(428);
     expect((await patch({ diet: "egg" }, { "if-match": '"7"' })).status).toBe(412);
+    skipContractGuard(1); // on purpose: members are not a household field
     expect((await patch({ members: [] }, { "if-match": '"1"' })).status).toBe(422);
     const ok = await patch({ diet: "egg", budget_paise: null }, { "if-match": '"1"' });
     expect(await ok.json()).toMatchObject({ version: 2, diet: "egg", budget_paise: null });
@@ -261,8 +265,11 @@ describe("household edits (M1)", () => {
     });
     expect(await res.json()).toMatchObject({ tower_id: "c", flat: "C-701" });
     expect((await (await call("GET", "/v1/households/me")).json()).address.flat).toBe("C-701");
+    skipContractGuard(1); // on purpose: `tower` is not a field
     expect((await call("PATCH", `/v1/addresses/${h.address.id}`, { tower: "c" })).status).toBe(422);
-    expect((await call("PATCH", `/v1/addresses/nope`, { flat: "1" })).status).toBe(404);
+    expect(
+      (await call("PATCH", `/v1/addresses/${crypto.randomUUID()}`, { flat: "1" })).status,
+    ).toBe(404);
   });
 });
 
@@ -298,6 +305,7 @@ describe("me and devices (M1)", () => {
     await signIn("+919800000001");
     const ok = await call("PATCH", "/v1/me", { senior_mode: true });
     expect(await ok.json()).toMatchObject({ senior_mode: true, roles: [{ role: "customer" }] });
+    skipContractGuard(1); // on purpose: a locale the API does not have
     const bad = await call("PATCH", "/v1/me", { locale: "fr-FR" });
     expect(await bad.json()).toMatchObject({ code: "request.invalid" });
   });

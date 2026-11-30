@@ -6,6 +6,7 @@
 import { HttpResponse, http } from "msw";
 import { addonBox } from "./addons.js";
 import { caller, isNewUser } from "./handlers.js";
+import { LATA_ID } from "./packer.js";
 import { movedSlot, slotRef } from "./slotData.js";
 import { deliveryStage, TODAY_BOX_ID } from "./tracking.js";
 
@@ -227,7 +228,7 @@ export const bookedTiffins = () => JSON.parse(localStorage.getItem(TIFFINS_KEY) 
  * seed's only kitchen, Lata Shinde at the Kharghar hub. ₹110 to the family, ₹70 of it to her.
  */
 export const TIFFIN_OFFER = {
-  kitchen_id: "kit-lata",
+  kitchen_id: LATA_ID,
   slot: "lunch",
   cook: ["Lata tai", "लता ताई"],
   dish: ["Chapati-bhaji thali", "चपाती-भाजी थाली"],

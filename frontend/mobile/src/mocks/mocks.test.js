@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { skipContractGuard } from "@/test/contractGuard.js";
 import { productUuid } from "./catalog.js";
 import { isNewUser } from "./handlers.js";
 import { mockFetch } from "./index.js";
+import { messageId } from "./notifications.js";
 import { tiffinMenuId } from "./orders.js";
+import { LATA_ID } from "./packer.js";
 import { uid } from "./subscriptions.js";
+
+/** The demo week's cycle id, as GET /v1/cycles/current gives it. */
+const CYCLE = uid("cycle-2026-10-05");
 
 const post = (/** @type {string} */ path, /** @type {object} */ body, key = "key-1") =>
   mockFetch(
@@ -37,6 +43,7 @@ describe("mock API idempotency (the same key never creates twice)", () => {
   });
 
   it("refuses a money or order write without a key", async () => {
+    skipContractGuard(); // on purpose: no key and a bad body, for the mock's own refusal
     const res = await mockFetch(
       new Request("http://localhost/v1/donations", {
         method: "POST",
@@ -66,7 +73,7 @@ describe("who is a new household", () => {
 describe("weekly cycle lifecycle", () => {
   const act = async (/** @type {string} */ action, /** @type {number} */ version) =>
     mockFetch(
-      new Request(`http://localhost/v1/cycles/cyc-2026-10-05/${action}`, {
+      new Request(`http://localhost/v1/cycles/${CYCLE}/${action}`, {
         method: "POST",
         headers: { "idempotency-key": crypto.randomUUID(), "if-match": String(version) },
       }),
@@ -88,7 +95,7 @@ describe("weekly cycle lifecycle", () => {
 
   it("takes If-Match as the quoted ETag too, and answers with the real CycleOut", async () => {
     const res = await mockFetch(
-      new Request("http://localhost/v1/cycles/cyc-2026-10-05/approve", {
+      new Request(`http://localhost/v1/cycles/${CYCLE}/approve`, {
         method: "POST",
         headers: { "idempotency-key": crypto.randomUUID(), "if-match": '"1"' },
       }),
@@ -106,11 +113,12 @@ describe("weekly cycle lifecycle", () => {
   it("skips with just a key, and approves only with If-Match", async () => {
     const bare = (/** @type {string} */ action, /** @type {Record<string, string>} */ headers) =>
       mockFetch(
-        new Request(`http://localhost/v1/cycles/cyc-2026-10-05/${action}`, {
+        new Request(`http://localhost/v1/cycles/${CYCLE}/${action}`, {
           method: "POST",
           headers: { "idempotency-key": crypto.randomUUID(), ...headers },
         }),
       );
+    skipContractGuard(1); // on purpose: no If-Match
     const noMatch = await bare("approve", {});
     expect(noMatch.status).toBe(428);
     expect((await noMatch.json()).code).toBe("request.precondition_required");
@@ -179,6 +187,7 @@ describe("weekly cycle lifecycle", () => {
     seedShortWallet();
     seedPaymentFailed();
     const path = `/v1/orders/${uid("order-box-2026-10-06")}/pay`;
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     const noKey = await mockFetch(new Request(`http://localhost${path}`, { method: "POST" }));
     expect((await noKey.json()).code).toBe("request.idempotency_key_required");
     const short = await post(path, {}, "pay-1");
@@ -214,7 +223,7 @@ describe("week day: meal swap and tiffin", () => {
 
   it("swaps a meal and remembers it as the person's choice", async () => {
     const res = await mockFetch(
-      new Request("http://localhost/v1/cycles/cyc-2026-10-05/meals", {
+      new Request(`http://localhost/v1/cycles/${CYCLE}/meals`, {
         method: "PUT",
         headers: { "content-type": "application/json", "if-match": "1" },
         body: JSON.stringify({ date: "2026-10-06", slot: "dinner" }),
@@ -245,7 +254,7 @@ describe("week day: meal swap and tiffin", () => {
       date: "2026-10-08",
       meal: "lunch",
       price_paise: 11000,
-      kitchen: { partner_id: "kit-lata", display_name: "Lata tai", photo_url: null },
+      kitchen: { partner_id: LATA_ID, display_name: "Lata tai", photo_url: null },
     });
     expect(items[0].dishes.map((/** @type {{ name: string }} */ d) => d.name)).toEqual([
       "Chapati",
@@ -259,10 +268,10 @@ describe("week day: meal swap and tiffin", () => {
     expect(await res.json()).toMatchObject({ kind: "tiffin", total_paise: 22000 });
     expect((await post("/v1/orders", { ...body, portions: 13 }, "tif-4")).status).toBe(422);
     const cook = await (
-      await mockFetch(new Request("http://localhost/v1/partners/kit-lata/card"))
+      await mockFetch(new Request(`http://localhost/v1/partners/${LATA_ID}/card`))
     ).json();
     expect(cook).toMatchObject({
-      partner_id: "kit-lata",
+      partner_id: LATA_ID,
       display_name: "Lata tai",
       fssai_reg_no: "11521999000123",
       hygiene: { grade: "A" },
@@ -273,7 +282,7 @@ describe("week day: meal swap and tiffin", () => {
 describe("box line quantity (Core-B3)", () => {
   const patch = async (/** @type {object} */ body, /** @type {number} */ version) =>
     mockFetch(
-      new Request("http://localhost/v1/cycles/cyc-2026-10-05/lines", {
+      new Request(`http://localhost/v1/cycles/${CYCLE}/lines`, {
         method: "PATCH",
         headers: { "content-type": "application/json", "if-match": String(version) },
         body: JSON.stringify(body),
@@ -314,6 +323,7 @@ describe("box line quantity (Core-B3)", () => {
   });
 
   it("refuses a quantity outside 1 to 20", async () => {
+    skipContractGuard(1); // on purpose: the API refuses it as request.invalid before the mock's own code
     const bad = await patch({ ops: [{ op: "qty", product_id: uid("methi"), qty: 0 }] }, 1);
     expect(bad.status).toBe(422);
     expect((await bad.json()).code).toBe("subscriptions.qty_invalid");
@@ -353,7 +363,7 @@ describe("add-ons (M2 search, lines on the box)", () => {
     const patch = async (/** @type {object} */ body, /** @type {number} */ v) =>
       (
         await mockFetch(
-          new Request("http://localhost/v1/cycles/cyc-2026-10-05/lines", {
+          new Request(`http://localhost/v1/cycles/${CYCLE}/lines`, {
             method: "PATCH",
             headers: { "content-type": "application/json", "if-match": String(v) },
             body: JSON.stringify(body),
@@ -381,7 +391,7 @@ describe("price spike (Core-B4)", () => {
   const patch = async (/** @type {object} */ body, /** @type {number} */ v) =>
     (
       await mockFetch(
-        new Request("http://localhost/v1/cycles/cyc-2026-10-05/lines", {
+        new Request(`http://localhost/v1/cycles/${CYCLE}/lines`, {
           method: "PATCH",
           headers: { "content-type": "application/json", "if-match": String(v) },
           body: JSON.stringify(body),
@@ -457,7 +467,7 @@ describe("cycle edits follow the M3 spec (PR #102)", () => {
     /** @type {Record<string, string>} */ headers = { "if-match": '"1"' },
   ) =>
     mockFetch(
-      new Request("http://localhost/v1/cycles/cyc-2026-10-05/lines", {
+      new Request(`http://localhost/v1/cycles/${CYCLE}/lines`, {
         method: "PATCH",
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
@@ -466,6 +476,7 @@ describe("cycle edits follow the M3 spec (PR #102)", () => {
   const ok = [{ op: "qty", product_id: uid("methi"), qty: 3 }];
 
   it("needs If-Match, and a current one", async () => {
+    skipContractGuard(1); // on purpose: no If-Match
     const none = await send({ ops: ok }, {});
     expect(none.status).toBe(428);
     expect((await none.json()).code).toBe("request.precondition_required");
@@ -475,6 +486,7 @@ describe("cycle edits follow the M3 spec (PR #102)", () => {
   });
 
   it("refuses a flat body, extra fields, an add without qty and 0 or 21 ops with field errors", async () => {
+    skipContractGuard(); // on purpose: every body here is bad
     for (const body of [
       { op: "qty", product_id: uid("methi"), qty: 3 },
       { ops: [{ op: "qty", product_id: uid("methi"), qty: 3, note: "x" }] },
@@ -494,12 +506,14 @@ describe("cycle edits follow the M3 spec (PR #102)", () => {
   });
 
   it("names what is wrong with an op, and one bad op changes nothing", async () => {
+    skipContractGuard(1); // on purpose: not a product id
     const unknown = await send({ ops: [{ op: "remove", product_id: "no-such" }] });
     expect((await unknown.json()).code).toBe("subscriptions.product_unknown");
     const sub = await send({
       ops: [{ op: "substitute", product_id: uid("bhindi"), substitute_id: uid("nothing") }],
     });
     expect((await sub.json()).code).toBe("subscriptions.substitute_unknown");
+    skipContractGuard(1); // on purpose: 21 steps
     const mixed = await send({ ops: [...ok, { op: "qty", product_id: uid("methi"), qty: 21 }] });
     expect((await mixed.json()).code).toBe("subscriptions.qty_invalid");
     const now = await (await mockFetch(new Request("http://localhost/v1/cycles/current"))).json();
@@ -518,7 +532,7 @@ describe("cycle edits follow the M3 spec (PR #102)", () => {
 
   it("refuses edits to a skipped week as not editable", async () => {
     await mockFetch(
-      new Request("http://localhost/v1/cycles/cyc-2026-10-05/skip", {
+      new Request(`http://localhost/v1/cycles/${CYCLE}/skip`, {
         method: "POST",
         headers: { "idempotency-key": "skip-1" },
       }),
@@ -609,7 +623,9 @@ describe("wallet and top-ups (M5 §3.1)", () => {
   });
 
   it("answers 404 for a top-up that is not there", async () => {
-    const res = await mockFetch(new Request("http://localhost/v1/wallet/topups/nope"));
+    const res = await mockFetch(
+      new Request(`http://localhost/v1/wallet/topups/${crypto.randomUUID()}`),
+    );
     expect(res.status).toBe(404);
     expect((await res.json()).code).toBe("billing.topup_not_found");
   });
@@ -667,7 +683,7 @@ describe("refund to source and wallet entries (M5 §3.3)", () => {
     });
     expect((await (await get(`/v1/wallet/refunds/${refund.id}`)).json()).id).toBe(refund.id);
     expect((await (await get("/v1/wallet/refunds")).json()).items).toHaveLength(1);
-    expect((await get("/v1/wallet/refunds/nope")).status).toBe(404);
+    expect((await get(`/v1/wallet/refunds/${crypto.randomUUID()}`)).status).toBe(404);
   });
 
   it("pages entries newest first with a cursor", async () => {
@@ -680,6 +696,7 @@ describe("refund to source and wallet entries (M5 §3.3)", () => {
       await get(`/v1/wallet/entries?limit=100&cursor=${first.next_cursor}`)
     ).json();
     expect(rest.next_cursor).toBeNull();
+    skipContractGuard(1); // on purpose: over the limit
     expect((await get("/v1/wallet/entries?limit=101")).status).toBe(422);
   });
 });
@@ -708,6 +725,7 @@ describe("Kindness points (M5 §3.6)", () => {
       points: 340,
       needed: 500,
     });
+    skipContractGuard(1); // on purpose: no meals
     expect((await post("/v1/kindness/donations", { meals: 0 }, "m1")).status).toBe(422);
     // 340 points are not enough for a meal at 500, so top the gullak up with a verified donation.
     localStorage.setItem(
@@ -756,6 +774,7 @@ describe("societies and unlock (M9, Core-S1/S4)", () => {
     // Unknown or partial: no item, never a near miss.
     expect((await bySlug("slug=sunrise-towers")).body.items).toEqual([]);
     // slug is used alone, 1 to 80 characters.
+    skipContractGuard(3); // on purpose: the mock's own refusals
     for (const query of ["slug=", `slug=${"a".repeat(81)}`, "slug=sunrise-towers-kharghar&q=sun"])
       expect((await bySlug(query)).status).toBe(422);
   });
@@ -772,7 +791,9 @@ describe("societies and unlock (M9, Core-S1/S4)", () => {
     ).json();
     expect(days.items.map((/** @type {any} */ d) => d.weekday)).toEqual([1, 4, 6]);
     expect(days.items[0].slot).toMatchObject({ start: "08:00:00", end: "10:00:00" });
-    const missing = await mockFetch(new Request("http://localhost/v1/societies/nope/unlock"));
+    const missing = await mockFetch(
+      new Request(`http://localhost/v1/societies/${crypto.randomUUID()}/unlock`),
+    );
     expect(missing.status).toBe(404);
     expect((await missing.json()).code).toBe("community.society_not_found");
   });
@@ -786,6 +807,7 @@ describe("societies and unlock (M9, Core-S1/S4)", () => {
     expect((await (await post("/v1/society-requests", body, "req-1")).json()).id).toBe(made.id);
     const changed = await post("/v1/society-requests", { ...body, name: "Other" }, "req-1");
     expect((await changed.json()).code).toBe("request.idempotency_mismatch");
+    skipContractGuard(2); // on purpose: a bad body, then no key
     const bad = await post("/v1/society-requests", { name: "x", extra: 1 }, "req-2");
     const problem = await bad.json();
     expect(bad.status).toBe(422);
@@ -840,7 +862,7 @@ describe("societies and unlock (M9, Core-S1/S4)", () => {
     expect(month.status).toBe(422);
     expect((await month.json()).code).toBe("request.invalid");
     expect((await ask("scope=society")).status).toBe(422);
-    const missing = await ask("scope=society&society_id=nowhere");
+    const missing = await ask(`scope=society&society_id=${crypto.randomUUID()}`);
     expect(missing.status).toBe(404);
     expect((await missing.json()).code).toBe("community.society_not_found");
   });
@@ -937,7 +959,9 @@ describe("point rates, drives and donations (M9 §3.4)", () => {
       cancel_reason: "customer",
     });
     expect((await post(`/v1/donations/${d.id}/cancel`, {}, "cancel-2")).status).toBe(200);
-    expect((await post("/v1/donations/nope/cancel", {}, "cancel-3")).status).toBe(404);
+    expect((await post(`/v1/donations/${crypto.randomUUID()}/cancel`, {}, "cancel-3")).status).toBe(
+      404,
+    );
   });
 
   it("refuses what the spec refuses, with its codes", async () => {
@@ -972,10 +996,9 @@ describe("point rates, drives and donations (M9 §3.4)", () => {
     expect(
       await code({ items: [{ code: "toys", qty: 1 }], photo_keys: ["kyc_document/u/1.jpg"] }),
     ).toEqual([422, "community.photo_key_invalid"]);
-    expect(await code({ items: [{ code: "toys", qty: 1 }], drive_id: "nope" })).toEqual([
-      422,
-      "community.drive_not_open",
-    ]);
+    expect(
+      await code({ items: [{ code: "toys", qty: 1 }], drive_id: crypto.randomUUID() }),
+    ).toEqual([422, "community.drive_not_open"]);
     // Three open pickups at most.
     for (const n of [1, 2, 3])
       await post(
@@ -991,9 +1014,9 @@ describe("point rates, drives and donations (M9 §3.4)", () => {
 
   it("presigns private uploads by purpose, with the headers to send", async () => {
     const presign = (/** @type {object} */ body) => post("/v1/files/presign", body, "p");
-    expect((await presign({ purpose: "donation_photo" })).status).toBe(401);
-    await signIn();
     const photo = { purpose: "donation_photo", content_type: "image/jpeg", size_bytes: 2048 };
+    expect((await presign(photo)).status).toBe(401);
+    await signIn();
     const ok = await (await presign(photo)).json();
     expect(ok).toMatchObject({
       method: "PUT",
@@ -1062,6 +1085,7 @@ describe("Budget Lock (M3)", () => {
       remaining_paise: 300000 - 118000 - 69000,
     });
     const body = { month: "2026-10", budget_paise: 350000 };
+    skipContractGuard(1); // on purpose: no Idempotency-Key
     expect((await call("PUT", "/v1/budget-lock", body)).status).toBe(400);
     const saved = await call("PUT", "/v1/budget-lock", body, { "idempotency-key": "b1" });
     expect(await saved.json()).toMatchObject({ budget_paise: 350000, remaining_paise: 163000 });
@@ -1082,6 +1106,7 @@ describe("Budget Lock (M3)", () => {
     );
     expect((await later.json()).code).toBe("subscriptions.budget_invalid");
     // The spec's body has a month and a budget only: anything else is refused, never ignored.
+    skipContractGuard(1);
     const extra = await call(
       "PUT",
       "/v1/budget-lock",
@@ -1148,7 +1173,7 @@ describe("notifications inbox and preferences (M11)", () => {
   it("lists messages newest first in the caller's language", async () => {
     await signIn();
     const en = await (await call("GET", "/v1/notifications")).json();
-    expect(en.items[0]).toMatchObject({ id: "n-5", link: "/orders", read_at: null });
+    expect(en.items[0]).toMatchObject({ id: messageId(5), link: "/orders", read_at: null });
     expect(en.unread).toBe(en.items.length);
     const hi = await (
       await call("GET", "/v1/notifications", undefined, { "accept-language": "hi-IN" })
@@ -1159,12 +1184,12 @@ describe("notifications inbox and preferences (M11)", () => {
   it("marks a message read and lowers the unread count", async () => {
     await signIn();
     const before = await (await call("GET", "/v1/notifications")).json();
-    expect((await call("POST", "/v1/notifications/n-3/read", {})).status).toBe(204);
+    expect((await call("POST", `/v1/notifications/${messageId(3)}/read`, {})).status).toBe(204);
     const after = await (await call("GET", "/v1/notifications")).json();
     expect(after.unread).toBe(before.unread - 1);
-    expect(after.items.find((/** @type {{ id: string }} */ m) => m.id === "n-3").read_at).not.toBe(
-      null,
-    );
+    expect(
+      after.items.find((/** @type {{ id: string }} */ m) => m.id === messageId(3)).read_at,
+    ).not.toBe(null);
   });
 
   it("marks the whole inbox read, and needs a signed-in person", async () => {
@@ -1187,6 +1212,7 @@ describe("notifications inbox and preferences (M11)", () => {
     expect(localStorage.getItem("gb-mock-push-token")).toBe("fcm-abc");
     expect((await call("PUT", "/v1/me/push-token", { push_token: null })).status).toBe(204);
     expect(localStorage.getItem("gb-mock-push-token")).toBeNull();
+    skipContractGuard(4); // on purpose: four bad bodies
     for (const body of [
       {},
       { push_token: "" },
@@ -1251,7 +1277,8 @@ describe("product detail (HcProduct)", () => {
     expect(Object.keys(p).sort()).toEqual(
       "category id image_url kind name names price shelf_life_h slug step tags".split(" "),
     );
-    // Box lines in other mocks still carry slugs.
+    // Box lines in other mocks still carry slugs (the API takes only the id).
+    skipContractGuard(1);
     expect((await (await get("bhindi")).json()).id).toBe(productUuid("bhindi"));
     const missing = await get("00000000-0000-0000-0000-000000000000");
     expect(missing.status).toBe(404);
