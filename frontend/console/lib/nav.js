@@ -50,6 +50,14 @@ export const NAV = [
         ready: true,
         roles: ADMIN_AND_HUB,
       },
+      // After "/prices/publish": the more specific literal path wins a tie.
+      {
+        href: "/prices/[id]",
+        label: "Price list",
+        hidden: true,
+        ready: true,
+        roles: ADMIN_AND_HUB,
+      },
     ],
   },
   {

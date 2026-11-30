@@ -3,7 +3,6 @@ import { apiAll } from "@/lib/api-pages.js";
 import { getRole } from "@/lib/auth.js";
 import { categoriesOf, todayIso } from "@/lib/catalog.js";
 import { currentHub } from "@/lib/hub.js";
-import { orNotShipped } from "@/lib/proposal.js";
 import { PricesView } from "./PricesView.jsx";
 
 export const metadata = { title: "Prices" };
@@ -40,13 +39,13 @@ function withStatus(rows) {
 
 export default async function Page() {
   const [hub, role] = await Promise.all([currentHub(), getRole()]);
-  // GET /v1/hubs/{id}/price-lists is for the hub manager and admin (M2 section 3.3); the catalog
-  // editor reads only the list in use.
+  // GET /v1/hubs/{id}/price-lists is for the hub manager and admin (M2 §3.3); the catalog editor
+  // reads only the list in use.
   const mayList = role === "admin" || role === "hub_manager";
   const [prices, products, lists] = await Promise.all([
     listInUse(hub.id),
     apiAll("/v1/products", { hub_id: hub.id }),
-    mayList ? orNotShipped(apiGet(`/v1/hubs/${hub.id}/price-lists`)) : null,
+    mayList ? apiGet(`/v1/hubs/${hub.id}/price-lists`) : null,
   ]);
   // The real prices carry only product ids: names, categories and steps come from the catalog.
   const byId = new Map(products.items.map((p) => [p.id, p]));
@@ -62,9 +61,9 @@ export default async function Page() {
     <PricesView
       hubName={hub.name}
       validFrom={prices?.valid_from ?? null}
+      currentId={mayList ? (prices?.id ?? null) : null}
       items={items}
       lists={lists ? withStatus(lists.items) : null}
-      mayList={mayList}
       categories={categoriesOf(products.items)}
     />
   );

@@ -29,7 +29,15 @@ test("the catalog editor sees only the catalog, the recipes and the prices", () 
   );
   for (const path of ["/catalog", "/catalog/okra", "/recipes", "/recipes/new", "/prices"])
     assert.ok(canAccess("catalog_editor", /** @type {any} */ (itemFor(path))), path);
-  for (const path of ["/prices/publish", "/users", "/hubs", "/today", "/pnl", "/handoffs"])
+  for (const path of [
+    "/prices/publish",
+    "/prices/0199b100-0000-7000-8000-000000000001",
+    "/users",
+    "/hubs",
+    "/today",
+    "/pnl",
+    "/handoffs",
+  ])
     assert.ok(!canAccess("catalog_editor", /** @type {any} */ (itemFor(path))), path);
   assert.deepEqual(
     paletteEntries("catalog_editor").actions,
