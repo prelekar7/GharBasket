@@ -72,6 +72,20 @@ KINDS: dict[str, Kind] = {
     "billing.wallet_topped_up": Kind(
         "billing.wallet_topped_up", "money", "/wallet", {"amount": "money"}
     ),
+    # A refund to the payment source settled (M5 §3.3): all of it went back, part of it, or none
+    # (the part that could not go back is in the wallet again).
+    "billing.refund_to_source_settled.processed": Kind(
+        "billing.refund_to_source_settled", "money", "/wallet", {"amount": "money"}
+    ),
+    "billing.refund_to_source_settled.partly_failed": Kind(
+        "billing.refund_to_source_settled",
+        "money",
+        "/wallet",
+        {"sent": "money", "kept": "money"},
+    ),
+    "billing.refund_to_source_settled.failed": Kind(
+        "billing.refund_to_source_settled", "money", "/wallet", {"amount": "money"}
+    ),
     "identity.data_export_ready": Kind("identity.data_export_ready", ACCOUNT, "/profile"),
     # To the admins, not to a customer: opens the console's AI health page (M10 §6); the link is
     # absolute when CONSOLE_URL is set, so a push to a phone opens it in the browser.

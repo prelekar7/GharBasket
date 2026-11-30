@@ -1,6 +1,6 @@
 # M11 — Notifications
 
-**Status:** v1.2. §3.1 (inbox, preferences, push token, event map) frozen on 2026-10-08; §3.2 (templates, delivery log, WhatsApp and its webhook) refined for B5, frozen on approval. The event map gained `billing.cutover_completed` (M5 §3.10, built on `feat/M5-cutover-followups`, 2026-11-15).
+**Status:** v1.3. §3.1 (inbox, preferences, push token, event map) frozen on 2026-10-08; §3.2 (templates, delivery log, WhatsApp and its webhook) refined for B5, frozen on approval. The event map gained `billing.refund_to_source_settled` (2026-11-30) and `billing.cutover_completed` (M5 §3.10, built on `feat/M5-cutover-followups`, 2026-11-15).
 **Owner:** Prathamesh Relekar (backend), Yash Salunkhe (screens) · **QA:** Rhythm Thakur, Manish Raje (also template copy and translations)
 **Phase / Sprint:** P2 / S3
 **Postgres schema:** `notifications` · **Python package:** `gharbasket.modules.notifications`
@@ -89,6 +89,7 @@ PUT  /v1/me/push-token    (M1)   { "push_token": "<FCM registration token>" | nu
 | `orders.shortage_substituted` | delivery | `/orders` | yes | Says what changed and the refund |
 | `orders.issue_resolved` | money | `/orders` | yes | Credited or rejected; `issue_reported` sends nothing |
 | `billing.wallet_topped_up` | money | `/wallet` | yes | |
+| `billing.refund_to_source_settled` (M5 §3.3; built 2026-11-30) | money | `/wallet` | yes | To `user_id`, once the refund is final, one text per `status`: `processed` "Refund sent: ₹99. Your bank or UPI app shows it within 5 to 7 working days"; `partly_failed` names what was sent (`sent`, from `processed_paise`) and what is back in the wallet (`kept`, `amount_paise − processed_paise`); `failed` says the `amount` is back in the wallet. A customer's own refund and an order's refund read the same. Any other status drops the message |
 | `identity.data_export_ready` (new, M1 `build_data_export`) | account | `/profile` | yes | Never carries the download link |
 | `intel.drift_detected` (M10 §5, new in C1) | account | `/ai-health`, or `CONSOLE_URL/ai-health` when `CONSOLE_URL` is set | always (account) | To every active user with the unscoped `admin` role (`identity.api.users_with_role`), each in their own language: "Forecast drift at <hub> (<data source>): live WAPE 41% vs 25% in the backtest". Published once per episode (M10 §5). The hub's name is read through `hub_ops.api.get_hub`; a hub that no longer exists is logged (`drift_hub_missing`) and nobody is told, because a fallback name would be English inside a Hindi or Marathi text. Placeholders `hub` and `source` (type `text`), `live` and `backtest` (type `percent`). The link is absolute (the console's Vercel URL) so that a phone's push opens it in the browser: the mobile inbox must open links that start with `http` in the browser instead of navigating inside the app (Yash). No one is told when there is no admin. Where the admin is a synthetic seed user, staging sends the inbox message only (the guard for synthetic users, #480) |
 | `billing.reconciliation_mismatch` (M5 §3.4, new by ADR-0033) | account | `CONSOLE_URL/reconciliation`, or `/reconciliation` | always (account) | To every active admin (`identity.api.users_with_role`): "Payment check: 3 to look at. New in this run: amounts differ, refund stuck". Once per run that opened items. Placeholders `opened` (type `number`) and `kinds` (type `recon_kinds`: M5's kind codes, each named in the reader's language; a kind M5 adds later shows as its code rather than losing the message; anything but a list of strings drops the message). Pushes wait for quiet hours like every account message |
@@ -98,7 +99,7 @@ PUT  /v1/me/push-token    (M1)   { "push_token": "<FCM registration token>" | nu
 | `community.donation_verified` (M9 §3.4) | kindness | `/kindness` | yes | To the donor (`user_id`) with the `points` awarded |
 | `community.society_live` (M9 §3.6) | kindness | `/society/<society_id>` | yes | To the owner of every household in the society (`identity.api.society_owners`): delivery is now free. The hub managers' "set delivery days" console task is not a message |
 
-`billing.refund_issued` (money) is still unmapped: M5 does not publish it (it publishes `billing.refund_to_source_settled`, M5 §3.3, which has no row here yet). It gets one when a module publishes it again. `subscriptions.cycle_generated` sends nothing: the cycle is still a draft until `box_ready`.
+`billing.refund_issued` is not published by any module: a refund tells the customer through `billing.refund_to_source_settled` (above) once the money has left. `subscriptions.cycle_generated` sends nothing: the cycle is still a draft until `box_ready`.
 
 Partner messages (added 2026-10-10 with the first two) are category `account`: always in the inbox and pushed, not a preference. They go to the event's `user_id` and open that partner kind's home in the app.
 
