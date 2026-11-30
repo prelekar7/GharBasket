@@ -26,7 +26,7 @@ export const KRISHNA = { id: SOCIETY_ID["krishna-kunj"], name: "Krishna Kunj" };
  * @typedef {{ id: string, flat: string, society_id: string, society: string, kind: "box" | "tiffin" | "addon",
  *   summary: string, slot_id: string, status: OrderStatus, total_paise: number, delivery_date: string }} Order
  * A delivery slot as the real SlotOut has it, plus `active` (a slot switched off is not listed); times are "HH:MM:SS".
- * @typedef {{ id: string, hub_id: string, label: string, kind: "box" | "tiffin", start: string, end: string,
+ * @typedef {{ id: string, hub_id: string, label: string, kind: "box" | "tiffin", meal: "lunch" | "dinner" | null, start: string, end: string,
  *   capacity: number, active: boolean }} Slot
  */
 
@@ -37,6 +37,7 @@ const SLOT_SEED = [
     hub_id: KHARGHAR_HUB_ID,
     label: "Early 7 to 9 AM",
     kind: "box",
+    meal: null,
     start: "07:00:00",
     end: "09:00:00",
     capacity: 40,
@@ -47,6 +48,7 @@ const SLOT_SEED = [
     hub_id: KHARGHAR_HUB_ID,
     label: "Morning 8 to 10 AM",
     kind: "box",
+    meal: null,
     start: "08:00:00",
     end: "10:00:00",
     capacity: 80,
@@ -57,6 +59,7 @@ const SLOT_SEED = [
     hub_id: KHARGHAR_HUB_ID,
     label: "Evening 5 to 7 PM",
     kind: "tiffin",
+    meal: "dinner",
     start: "17:00:00",
     end: "19:00:00",
     capacity: 40,
@@ -202,7 +205,7 @@ function slotBodyErrors(body, shape) {
   const errors = [];
   const allowed =
     shape === "in"
-      ? ["hub_id", "label", "kind", "start", "end", "capacity"]
+      ? ["hub_id", "label", "kind", "meal", "start", "end", "capacity"]
       : ["capacity", "active"];
   if (typeof body !== "object" || body === null || Array.isArray(body))
     return [fieldError([], "Input should be a valid dictionary", "model_attributes_type")];
@@ -218,6 +221,8 @@ function slotBodyErrors(body, shape) {
       );
     if (body.kind !== undefined && body.kind !== "box" && body.kind !== "tiffin")
       errors.push(fieldError("kind", "Input should be 'box' or 'tiffin'", "enum"));
+    if (body.meal != null && body.meal !== "lunch" && body.meal !== "dinner")
+      errors.push(fieldError("meal", "Input should be 'lunch' or 'dinner'", "enum"));
     for (const f of ["start", "end"])
       if (!time(body[f]))
         errors.push(fieldError(f, "Input should be a valid time", "time_parsing"));
@@ -312,8 +317,9 @@ export const ordersHandlers = [
     });
   }),
 
-  // POST /v1/admin/slots (M4 §3, idempotent). Body SlotIn: { hub_id, label, kind?, start, end, capacity }.
-  // 409 orders.slot_exists (the label is unique per hub), 422 orders.slot_invalid (it must end after it starts).
+  // POST /v1/admin/slots (M4 §3, idempotent). Body SlotIn: { hub_id, label, kind?, meal?, start, end, capacity }.
+  // 409 orders.slot_exists (the label is unique per hub), 422 orders.slot_invalid (it must end after it starts, and a
+  // tiffin slot names its meal while a box slot has none).
   http.post("*/v1/admin/slots", ({ request }) =>
     idempotent(request, (body) => {
       if (!mayManage(request)) return problem(403, "auth.forbidden", "Not allowed");
@@ -323,6 +329,13 @@ export const ordersHandlers = [
       const [start, end] = [time(body.start), time(body.end)];
       if (/** @type {string} */ (end) <= /** @type {string} */ (start))
         return problem(422, "orders.slot_invalid", "The slot must end after it starts.");
+      const kind = body.kind ?? "box";
+      if ((kind === "tiffin") !== (body.meal != null))
+        return problem(
+          422,
+          "orders.slot_invalid",
+          "A tiffin slot names its meal; a box slot has none.",
+        );
       const s = state();
       if (s.slots.some((x) => x.hub_id === body.hub_id && x.label === body.label))
         return problem(409, "orders.slot_exists", "This hub already has a slot with that label.");
@@ -331,7 +344,8 @@ export const ordersHandlers = [
         id: mockUuid("b200", s.slots.length + 1),
         hub_id: body.hub_id,
         label: body.label,
-        kind: body.kind ?? "box",
+        kind,
+        meal: body.meal ?? null,
         start: `${start}:00`,
         end: `${end}:00`,
         capacity: body.capacity,

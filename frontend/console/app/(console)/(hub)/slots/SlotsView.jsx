@@ -16,15 +16,23 @@ import { PageHead } from "@/components/ops/PageHead.jsx";
 import { dayLabel, hhmm } from "@/lib/when.js";
 import { changeSlot, createSlot } from "./actions.js";
 
-/** One slot of GET /v1/slots (contract SlotOut): `kind` is "box" or "tiffin", times are "HH:MM:SS". @typedef {{ id: string, hub_id: string, label: string, kind: "box" | "tiffin", start: string, end: string, capacity: number, booked: number, available: number }} SlotRow */
+/** One slot of GET /v1/slots (contract SlotOut): `kind` is "box" or "tiffin" (with its `meal`), times are "HH:MM:SS". @typedef {{ id: string, hub_id: string, label: string, kind: "box" | "tiffin", meal: "lunch" | "dinner" | null, start: string, end: string, capacity: number, booked: number, available: number }} SlotRow */
 
 const KINDS = [
   { value: "box", label: "Boxes" },
   { value: "tiffin", label: "Tiffins and add-ons" },
 ];
 
+const MEALS = [
+  { value: "lunch", label: "Lunch" },
+  { value: "dinner", label: "Dinner" },
+];
+
 /** @param {SlotRow["kind"]} kind */
 const kindLabel = (kind) => KINDS.find((k) => k.value === kind)?.label ?? kind;
+/** "Tiffins and add-ons · Lunch". @param {SlotRow} s */
+const forLabel = (s) =>
+  [kindLabel(s.kind), MEALS.find((m) => m.value === s.meal)?.label].filter(Boolean).join(" · ");
 
 /**
  * @param {number} booked
@@ -33,6 +41,12 @@ const kindLabel = (kind) => KINDS.find((k) => k.value === kind)?.label ?? kind;
  */
 const toneOf = (booked, cap) =>
   booked >= cap ? "danger" : booked / cap > 0.8 ? "accent" : "primary";
+
+/** Puts a switched-off slot back on (the Undo of switching it off). @param {string} id */
+async function switchOn(id) {
+  const r = await changeSlot(id, { active: true });
+  toast(r.ok ? `${r.label} is offered again` : r.message);
+}
 
 /**
  * Slot form inside the sheet. It owns its fields, so each time the sheet opens it starts fresh. A new slot
@@ -46,6 +60,7 @@ function SlotForm({ hubId, slot, onDone }) {
   const [end, setEnd] = useState("");
   const [capacity, setCapacity] = useState(slot ? String(slot.capacity) : "");
   const [kind, setKind] = useState(/** @type {SlotRow["kind"]} */ ("box"));
+  const [meal, setMeal] = useState(/** @type {"lunch" | "dinner"} */ ("lunch"));
   const [active, setActive] = useState(true);
   const [errors, setErrors] = useState(/** @type {Record<string, string>} */ ({}));
   const [pending, startTransition] = useTransition();
@@ -56,19 +71,39 @@ function SlotForm({ hubId, slot, onDone }) {
     e.preventDefault();
     const cap = /^\d+$/.test(capacity.trim()) ? Number(capacity.trim()) : 0;
     startTransition(async () => {
-      const r = slot
-        ? await changeSlot(slot.id, { capacity: cap, ...(active ? {} : { active: false }) })
-        : await createSlot(
-            {
-              hubId,
-              label: label.trim(),
-              kind,
-              start: start.trim(),
-              end: end.trim(),
-              capacity: cap,
-            },
-            key.current,
-          );
+      if (slot) {
+        // Only what changed: a slot left on is not sent `active`, one switched off is.
+        const change = {
+          ...(cap !== slot.capacity ? { capacity: cap } : {}),
+          ...(active ? {} : { active: false }),
+        };
+        if (Object.keys(change).length === 0) return onDone();
+        const r = await changeSlot(slot.id, change);
+        if (!r.ok) {
+          setErrors(r.fields);
+          if (Object.keys(r.fields).length === 0) toast(r.message);
+          return;
+        }
+        // A switched-off slot leaves the list (GET /v1/slots lists the active ones), so Undo is the way back on.
+        if (active) toast(`Saved ${r.label}`);
+        else
+          toast(`${r.label} switched off`, {
+            action: { label: "Undo", onClick: () => void switchOn(slot.id) },
+          });
+        return onDone();
+      }
+      const r = await createSlot(
+        {
+          hubId,
+          label: label.trim(),
+          kind,
+          meal: kind === "tiffin" ? meal : null,
+          start: start.trim(),
+          end: end.trim(),
+          capacity: cap,
+        },
+        key.current,
+      );
       if (r.ok) {
         toast(`Saved ${r.label}`);
         onDone();
@@ -123,6 +158,16 @@ function SlotForm({ hubId, slot, onDone }) {
           options={KINDS}
           value={kind}
           onChange={(v) => setKind(/** @type {SlotRow["kind"]} */ (v))}
+        />
+      )}
+      {!slot && kind === "tiffin" && (
+        <Select
+          label="Meal"
+          description="Tiffins go out in the slot of their meal."
+          options={MEALS}
+          value={meal}
+          onChange={(v) => setMeal(/** @type {"lunch" | "dinner"} */ (v))}
+          error={errors.meal}
         />
       )}
       <TextField
@@ -231,7 +276,7 @@ export function SlotsView({ hubId, date, dates, slots }) {
                 <tr key={s.id} className="border-b border-line last:border-b-0">
                   <td className="px-3 py-3 font-semibold">{s.label}</td>
                   <td className="px-3 py-3">
-                    {kindLabel(s.kind)}
+                    {forLabel(s)}
                     <span className="block text-fg-secondary">
                       {hhmm(s.start)} to {hhmm(s.end)}
                     </span>

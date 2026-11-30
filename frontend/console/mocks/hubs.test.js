@@ -190,3 +190,30 @@ test("PATCH checks the values: ranges, null, unknown fields and the order of the
   assert.equal(order.body.code, "hub_ops.timings_invalid");
   assert.equal(await version(), v);
 });
+
+test("POST /v1/admin/hubs takes a HubIn: slug and location are required, the body is closed", async () => {
+  const hub = {
+    name: "Panvel hub",
+    slug: "panvel",
+    address: "Plot 4, Sector 10, New Panvel",
+    location: { lat: 18.99, lng: 73.11 },
+  };
+  /** @param {unknown} body */
+  const add = (body) =>
+    call("POST", "/v1/admin/hubs", { body, headers: { "idempotency-key": crypto.randomUUID() } });
+  const old = await add({ name: hub.name, address: hub.address });
+  assert.equal(old.status, 422);
+  assert.deepEqual(
+    old.body.errors.map((/** @type {{ loc: string[] }} */ e) => e.loc.at(-1)).sort(),
+    ["location", "slug"],
+  );
+  const extra = await add({ ...hub, slug: "panvel-2", status: "active" });
+  assert.deepEqual(extra.body.errors[0].loc, ["body", "status"]);
+  const outside = await add({ ...hub, slug: "panvel-3", location: { lat: 51.5, lng: -0.1 } });
+  assert.equal(outside.status, 422);
+  const made = await add(hub);
+  assert.equal(made.status, 201);
+  assert.equal(made.body.name, "Panvel hub");
+  assert.deepEqual(made.body.location, hub.location);
+  assert.equal((await add(hub)).body.code, "hub_ops.slug_taken");
+});

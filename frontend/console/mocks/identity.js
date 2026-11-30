@@ -181,6 +181,8 @@ const ME = {
 };
 
 const HUB_LABELS = /** @type {Record<string, string>} */ ({ [KHARGHAR_HUB_ID]: "Kharghar hub" });
+/** The staff roles a number with no account can be given; they wait for the first sign-in (PendingGrant). */
+const PENDING_ROLES = ["hub_manager", "franchise_owner", "ngo_coordinator", "catalog_editor"];
 
 /** The 10 digits of an Indian mobile number typed any usual way, or null. @param {string} text */
 function tenDigits(text) {
@@ -210,8 +212,10 @@ export const identityHandlers = [
   }),
 
   // POST /v1/admin/user-roles (M1 §3.1, admin, Idempotency-Key required): { phone_e164, role, scope_id? } →
-  // 201 RoleGrantOut { role, scope_type, scope_id, status, user_id }. 404 identity.user_not_found (they must
-  // sign in once), 422 identity.invalid_scope (a hub role needs a hub id, admin takes none), 409 identity.role_exists.
+  // 201 RoleGrantOut { role, scope_type, scope_id, status, user_id }. A number with no account gets a staff role
+  // (hub_manager, franchise_owner, ngo_coordinator, catalog_editor) as 202 PendingGrant, applied when they first
+  // sign in; admin or a partner role is 404 identity.user_not_found. 422 identity.invalid_scope (a hub role needs a
+  // hub id, admin takes none), 409 identity.role_exists.
   http.post(
     "*/v1/admin/user-roles",
     ({ request }) =>
@@ -242,6 +246,23 @@ export const identityHandlers = [
               : `A ${body.role} role is not limited to one place; leave scope_id out.`,
           );
         const user = users().find((u) => u.phone_e164 === body.phone_e164);
+        if (!user && PENDING_ROLES.includes(body.role)) {
+          const now = new Date();
+          return HttpResponse.json(
+            {
+              id: crypto.randomUUID(),
+              phone_masked: `******${body.phone_e164.slice(-4)}`,
+              role: body.role,
+              scope_type: scopeType,
+              scope_id: scopeId,
+              scope_label: scopeId ? (HUB_LABELS[scopeId] ?? null) : null,
+              status: "pending",
+              granted_at: now.toISOString(),
+              expires_at: new Date(now.getTime() + 30 * 86_400_000).toISOString(),
+            },
+            { status: 202 },
+          );
+        }
         if (!user)
           return problem(
             404,

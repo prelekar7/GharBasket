@@ -69,6 +69,25 @@ test("a role grant follows the real scope rules and error codes", async () => {
     (await grant({ phone_e164: "+919800000099", role: "admin" })).body.code,
     "identity.user_not_found",
   );
+  // A staff role for a number that has never signed in waits for their first sign-in (202 PendingGrant).
+  const pending = await grant({
+    phone_e164: "+919800000099",
+    role: "hub_manager",
+    scope_id: KHARGHAR_HUB_ID,
+  });
+  assert.equal(pending.status, 202);
+  assert.equal(pending.body.status, "pending");
+  assert.deepEqual(keys(pending.body), [
+    "expires_at",
+    "granted_at",
+    "id",
+    "phone_masked",
+    "role",
+    "scope_id",
+    "scope_label",
+    "scope_type",
+    "status",
+  ]);
   assert.equal((await grant({ phone_e164: "12345", role: "admin" })).body.code, "request.invalid");
   assert.equal(
     (await grant({ phone_e164: "+919800000001", role: "janitor" })).body.code,

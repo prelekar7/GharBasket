@@ -2,18 +2,69 @@
 // admin only; PATCH is a HubPatch and needs If-Match with the hub's version: 428
 // `request.precondition_required`, 412 `request.version_mismatch`, 422 `hub_ops.timings_invalid`). The
 // reads are `GET /v1/hubs` and `GET /v1/hubs/{hub_id}` in mocks/hubs.js; both share one store, so a hub
-// added or changed here shows there. There is no `GET /v1/admin/hubs`. Two things differ from the
-// contract: POST takes only `name` and `address` (the real HubIn also needs `slug` and `location`, which
-// the Add hub sheet does not ask for yet; the slug is made from the name and the location defaults to the
-// seed hub's), and a service area is checked only for being a closed polygon.
+// added or changed here shows there. There is no `GET /v1/admin/hubs`. POST takes a HubIn (closed:
+// name, slug and address and location required; timings, buffer and fees default). One thing differs from
+// the contract: a service area is checked only for being a closed polygon.
 import { http } from "msw";
-import { deny, slugify, validPolygon } from "./adminShared.js";
+import { deny, validPolygon } from "./adminShared.js";
 import { checkIfMatch, withEtag } from "./hubops.js";
 import { hubDetails } from "./hubs.js";
-import { idempotent, problem } from "./util.js";
+import { fieldError, idempotent, problem } from "./util.js";
 
 const TIMING_KEYS = /** @type {const} */ (["receiving", "packing", "dispatch", "surplus"]);
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const HUB_IN = [
+  "slug",
+  "name",
+  "address",
+  "location",
+  "service_area",
+  "timings",
+  "procurement_buffer_pct",
+  "pre_live_box_fee_paise",
+  "green_saving_share_pct",
+  "green_saving_max_paise",
+];
+
+/**
+ * What pydantic refuses in a HubIn: unknown fields, a missing or malformed slug, name, address or location.
+ * @param {any} body
+ */
+function hubInErrors(body) {
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    return [fieldError([], "Input should be a valid dictionary", "model_attributes_type")];
+  const errors = Object.keys(body)
+    .filter((k) => !HUB_IN.includes(k))
+    .map((k) => fieldError(k, "Extra inputs are not permitted", "extra_forbidden"));
+  if (typeof body.slug !== "string" || !/^[a-z0-9-]{3,40}$/.test(body.slug))
+    errors.push(
+      fieldError(
+        "slug",
+        "String should match pattern '^[a-z0-9-]{3,40}$'",
+        "string_pattern_mismatch",
+      ),
+    );
+  if (typeof body.name !== "string" || body.name.length < 3 || body.name.length > 80)
+    errors.push(fieldError("name", "String should have 3 to 80 characters", "string_too_short"));
+  if (typeof body.address !== "string" || body.address.length < 1 || body.address.length > 300)
+    errors.push(
+      fieldError("address", "String should have 1 to 300 characters", "string_too_short"),
+    );
+  const at = body.location;
+  if (typeof at !== "object" || at === null)
+    errors.push(fieldError("location", "Field required", "missing"));
+  else {
+    if (!(typeof at.lat === "number" && at.lat >= 6 && at.lat <= 37))
+      errors.push(
+        fieldError(["location", "lat"], "Input should be from 6 to 37", "greater_than_equal"),
+      );
+    if (!(typeof at.lng === "number" && at.lng >= 68 && at.lng <= 98))
+      errors.push(
+        fieldError(["location", "lng"], "Input should be from 68 to 98", "greater_than_equal"),
+      );
+  }
+  return errors;
+}
 
 /**
  * The hub with a HubPatch applied, or the 422 to send. Only the fields sent change; a field that may not
@@ -81,14 +132,9 @@ export const hubadminHandlers = [
     ({ request }) =>
       deny(request, ["admin"]) ??
       idempotent(request, (body) => {
-        const name = String(body?.name ?? "").trim();
-        const address = String(body?.address ?? "").trim();
-        /** @type {{ field: string, message: string }[]} */
-        const errors = [];
-        if (!name) errors.push({ field: "name", message: "Enter the hub's name" });
-        if (!address) errors.push({ field: "address", message: "Enter the hub's address" });
+        const errors = hubInErrors(body);
         if (errors.length) return problem(422, "request.invalid", "Check the fields", { errors });
-        const slug = String(body?.slug ?? "") || slugify(name.replace(/\s+hub$/i, ""));
+        const { name, address, slug } = body;
         if (hubDetails().some((h) => h.slug === slug))
           return problem(409, "hub_ops.slug_taken", "A hub with this slug exists.");
         const now = new Date().toISOString();
@@ -97,16 +143,16 @@ export const hubadminHandlers = [
         const hub = {
           id: crypto.randomUUID(),
           slug,
-          name: /hub$/i.test(name) ? name : `${name} hub`,
+          name,
           status: "active",
           address,
-          location: body?.location ?? seedHub.location,
-          service_area: null,
-          timings: seedHub.timings,
-          procurement_buffer_pct: 10,
-          pre_live_box_fee_paise: 3000,
-          green_saving_share_pct: 50,
-          green_saving_max_paise: 1500,
+          location: { lat: body.location.lat, lng: body.location.lng },
+          service_area: body.service_area ?? null,
+          timings: { ...seedHub.timings, ...body.timings },
+          procurement_buffer_pct: body.procurement_buffer_pct ?? 10,
+          pre_live_box_fee_paise: body.pre_live_box_fee_paise ?? 3000,
+          green_saving_share_pct: body.green_saving_share_pct ?? 50,
+          green_saving_max_paise: body.green_saving_max_paise ?? 1500,
           version: 1,
           created_at: now,
           updated_at: now,
