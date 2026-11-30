@@ -1809,7 +1809,56 @@
       "save": "Save for the coming days",
       "saved": "Saved. New counts follow these numbers.",
       "closed": "Closed for changes",
-      "skillsFailed": "Couldn’t save what you cook well. Check your internet and try again."
+      "skillsFailed": "Couldn’t save what you cook well. Check your internet and try again.",
+      "myMenus": "My menus",
+      "myMenusHelp": "The dishes and price you offer each day"
+    },
+    "menus": {
+      "title": "My menus",
+      "back": "Menu and capacity",
+      "help": "Offer a tiffin for any day this week. The hub checks each menu before families can book it. You can change a menu until 9 PM the evening before.",
+      "none": "No menu yet",
+      "closed": "Closed for this day",
+      "add": "Add menu",
+      "edit": "Change",
+      "offerAgain": "Offer again",
+      "withdraw": "Take down",
+      "note": "Hub’s note: {note}",
+      "sentToast": "Sent to the hub for a check.",
+      "withdrawnToast": "Taken down. Families can’t book it now; tiffins already booked stay.",
+      "status": {
+        "submitted": "Waiting for check",
+        "approved": "Approved",
+        "sent_back": "Sent back",
+        "withdrawn": "Taken down"
+      },
+      "form": {
+        "title": "{meal} · {day}",
+        "help": "Pick the dishes in this tiffin and its price.",
+        "dishes": "Dishes (up to {max})",
+        "price": "Price per tiffin",
+        "priceHelp": "Between ₹20 and ₹1,000",
+        "name": "Name (optional)",
+        "nameHelp": "For example “Sunday thali”. Left empty, it is named after the dishes.",
+        "submit": "Send for check",
+        "cancel": "Cancel",
+        "pickDish": "Pick at least one dish.",
+        "tooManyDishes": "Pick at most {max} dishes.",
+        "priceRange": "Enter a price between ₹20 and ₹1,000."
+      },
+      "errors": {
+        "exists": "You already have a menu for this day and meal.",
+        "approved": "This menu is approved. Take it down to change it.",
+        "closed": "It’s past 9 PM the evening before; this menu can’t change now.",
+        "changed": "The menu changed meanwhile. Check it and try again.",
+        "notActive": "Your kitchen can’t offer menus right now. Talk to your hub.",
+        "noKitchen": "Your kitchen isn’t set up yet.",
+        "date_out_of_range": "That day can’t take a new menu.",
+        "recipe_inactive": "One of the dishes is no longer available. Pick again.",
+        "price_invalid": "Enter a price between ₹20 and ₹1,000.",
+        "skills_missing": "First add the skill this menu needs (for example Egg) in Menu and capacity.",
+        "failed": "Couldn’t send. Check your internet and try again."
+      }
     },
     "skills": {
       "jain": "Jain (no onion, garlic)",
