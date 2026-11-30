@@ -1,8 +1,8 @@
 """catalog: kits made from recipes and their lines (M2 §3.6, US-7)
 
 Revision ID: c969f90690e0
-Revises: 62fbbb57a10c
-Create Date: 2026-11-30 12:00:00.000000+00:00
+Revises: 9b1e4c7d2a30
+Create Date: 2026-11-30 13:00:00.000000+00:00
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c969f90690e0"
-down_revision: str | Sequence[str] | None = "62fbbb57a10c"
+down_revision: str | Sequence[str] | None = "9b1e4c7d2a30"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
