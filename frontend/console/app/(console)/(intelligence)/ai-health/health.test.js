@@ -3,7 +3,15 @@ import { test } from "node:test";
 import { getResponse } from "msw";
 import { KHARGHAR_HUB_ID, TALOJA_HUB_ID } from "../../../../mocks/hubs.js";
 import { intelHandlers } from "../../../../mocks/intel.js";
-import { hubWape, inSource, modelRows, percentText, predictionSeries, tiles } from "./health.js";
+import {
+  hubWape,
+  inSource,
+  mlCard,
+  modelRows,
+  percentText,
+  predictionSeries,
+  tiles,
+} from "./health.js";
 
 /** @param {string | null} role */
 const get = async (role) =>
@@ -26,6 +34,7 @@ test("the mock is admin only and never cached", async () => {
   const body = await ok.json();
   assert.deepEqual(Object.keys(body).sort(), [
     "generated_at",
+    "ml_service",
     "models",
     "predictions",
     "window_days",
@@ -75,4 +84,35 @@ test("chart series: answers per kind and WAPE per hub", async () => {
   assert.equal(wape.labels[0], "Kharghar hub");
   assert.deepEqual(wape.realised, [14.2, 31]);
   assert.deepEqual(wape.backtest, [13.1, 17]);
+});
+
+test("the ML service card names the status in words and lists what is served", async () => {
+  const health = await (await get("admin")).json();
+  const up = mlCard(health.ml_service);
+  assert.equal(up.label, "Up");
+  assert.deepEqual(up.served[0], { name: "Forecast lightgbm", version: "v12" });
+  assert.equal(up.sync?.failing, false);
+  const down = mlCard({ status: "down", served: [], registry_sync: null, checked_at: "x" });
+  assert.equal(down.label, "Down");
+  assert.equal(down.tone, "danger");
+  assert.equal(down.sync, null);
+  assert.equal(
+    mlCard({ status: "not_configured", served: [], registry_sync: null, checked_at: "x" }).label,
+    "Not configured",
+  );
+});
+
+test("a registry sync failure is flagged only while it is newer than the last success", () => {
+  const base = { status: /** @type {const} */ ("up"), served: [], checked_at: "x" };
+  const sync = (/** @type {string | null} */ ok, /** @type {string | null} */ failed) => ({
+    last_success_at: ok,
+    last_failure_at: failed,
+    last_error: failed ? "R2 refused the key" : null,
+  });
+  const failing = (/** @type {string | null} */ ok, /** @type {string | null} */ failed) =>
+    mlCard({ ...base, registry_sync: sync(ok, failed) }).sync?.failing;
+  assert.equal(failing("2026-10-06T10:00:00+05:30", "2026-10-06T10:30:00+05:30"), true);
+  assert.equal(failing("2026-10-06T10:30:00+05:30", "2026-10-06T10:00:00+05:30"), false);
+  assert.equal(failing(null, "2026-10-06T10:00:00+05:30"), true);
+  assert.equal(failing(null, null), false);
 });

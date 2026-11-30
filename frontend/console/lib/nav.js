@@ -101,6 +101,7 @@ export const NAV = [
       { href: "/packing", label: "Packing", ready: true },
       { href: "/routes", label: "Routes", ready: true, key: "r" },
       { href: "/deliveries", label: "Deliveries", ready: true, key: "d" },
+      { href: "/pickups", label: "Pickups", ready: true, roles: ADMIN_AND_HUB },
     ],
   },
   {

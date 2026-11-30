@@ -20,6 +20,7 @@ import { ordersHandlers } from "./orders.js";
 import { packingHandlers } from "./packing.js";
 import { partnersHandlers } from "./partners.js";
 import { payoutsHandlers } from "./payouts.js";
+import { pickupsHandlers } from "./pickups.js";
 import { plansHandlers } from "./plans.js";
 import { pricesHandlers } from "./prices.js";
 import { procurementHandlers } from "./procurement.js";
@@ -50,6 +51,7 @@ export const handlers = [
   ...ordersHandlers,
   ...orderIssuesHandlers,
   ...partnersHandlers,
+  ...pickupsHandlers,
   ...tiffinBoardHandlers,
   ...payoutsHandlers,
   ...plansHandlers,
