@@ -1,10 +1,11 @@
 // Catalog mocks (M2 §3.1, frozen S1 contract): products and multilingual search, with the 68-product
 // Kharghar seed (data/seeds/catalog) and made-up hub prices. Response shapes follow
 // backend/api/.../modules/catalog/schemas.py (ProductOut, SearchResults); ids are uuids, the slug is in
-// `slug`. Money is integer paise. The admin product endpoints are proposals (mocks/README.md).
+// `slug`. Money is integer paise. The admin product endpoints follow catalog/admin_router.py: AdminProduct out,
+// ProductIn and ProductPatch in (closed bodies), If-Match on a change.
 import { HttpResponse, http } from "msw";
 import { KHARGHAR_HUB_ID } from "./hubs.js";
-import { idempotent, mockStore, mockUuid, problem, roleOf } from "./util.js";
+import { fieldError, idempotent, mockStore, mockUuid, problem, roleOf } from "./util.js";
 
 // The list in use at the hub: published for Thu 1 Oct 2026 (mocks/prices.js moves it when a new list starts).
 export const PRICE_LIST_DATE = "2026-10-01";
@@ -106,6 +107,7 @@ const PRODUCTS = [
   ["eggs", "Eggs", "अंडे", "अंडी", "dairy-eggs", "staple", 6, "piece", 336, 4500, null, ["egg", "high_protein"], ["anda", "ande", "andi", "egg"]],
 ];
 const LANGS = /** @type {const} */ (["en", "hi", "mr"]);
+const DEVANAGARI = /[ऀ-ॿ]/;
 const HUB_ID = KHARGHAR_HUB_ID;
 
 /**
@@ -128,14 +130,20 @@ export function catalogStore() {
         price_paise: /** @type {number | null} */ (paise), // null until a price list includes the product
         mrp_paise: mrp,
         tags,
-        synonyms,
+        /** @type {Synonym[]} */
+        synonyms: synonyms.map((term) => ({
+          lang: DEVANAGARI.test(term) ? "hi" : "hinglish",
+          term,
+        })),
         active: true,
+        version: 1,
       }),
     ),
   }));
 }
 
 /** @typedef {ReturnType<typeof catalogStore>["products"][number]} Product */
+/** @typedef {{ lang: "en" | "hi" | "mr" | "hinglish", term: string }} Synonym */
 
 /** Lower-case, accent-free Latin; Devanagari is left as typed (combining marks are letters there). */
 const fold = (/** @type {string} */ s) =>
@@ -152,18 +160,23 @@ function stepOf(p) {
   return { ...p.step, label: `${p.step.qty} ${p.step.unit}` };
 }
 
+/** A category's id: stable per seed position. @param {string} slug */
+export const categoryId = (slug) =>
+  mockUuid("b0c0", 1 + CATEGORIES.findIndex(([seed]) => seed === slug));
+
+/** CategoryRef of the contract. @param {string} slug @param {"en" | "hi" | "mr"} lang */
+function categoryRef(slug, lang) {
+  const category = catalogStore().categories.find((c) => c.slug === slug);
+  return { id: categoryId(slug), slug, name: category?.names[lang] ?? slug };
+}
+
 /** ProductOut of the contract. @param {Product} p @param {"en" | "hi" | "mr"} lang */
 function productOut(p, lang) {
-  const category = catalogStore().categories.find((c) => c.slug === p.category);
   return {
     id: p.id,
     slug: p.slug,
     kind: p.kind,
-    category: {
-      id: mockUuid("b0c0", 1 + CATEGORIES.findIndex(([slug]) => slug === p.category)),
-      slug: p.category,
-      name: category?.names[lang] ?? p.category,
-    },
+    category: categoryRef(p.category, lang),
     name: p.names[lang],
     names: p.names,
     step: stepOf(p),
@@ -189,7 +202,7 @@ function productOut(p, lang) {
  */
 function match(p, q) {
   let best = { score: 0, matched: "" };
-  for (const spelling of [...Object.values(p.names), ...p.synonyms]) {
+  for (const spelling of [...Object.values(p.names), ...p.synonyms.map((s) => s.term)]) {
     const s = fold(spelling);
     const score =
       s === q
@@ -207,7 +220,37 @@ function match(p, q) {
 }
 
 const UNITS = ["g", "kg", "ml", "l", "piece", "bunch", "pack"];
-const KINDS = ["veg", "fruit", "staple", "kit"];
+/** The kinds the console may add (catalog EDITABLE_KINDS); kits come from POST /v1/admin/kits. */
+const EDITABLE_KINDS = ["veg", "fruit", "staple", "salad"];
+/** catalog TAGS: the codes the planner knows. */
+const TAG_CODES = [
+  "dairy",
+  "egg",
+  "fasting_ok",
+  "gourd",
+  "high_fibre",
+  "high_protein",
+  "leafy",
+  "onion_garlic",
+  "root",
+];
+const TERM_LANGS = ["en", "hi", "mr", "hinglish"];
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** What a change may set; slug, kind and step are accepted by the schema and refused by the service. */
+const PATCH_FIELDS = [
+  "slug",
+  "kind",
+  "step",
+  "category_id",
+  "names",
+  "shelf_life_h",
+  "tags",
+  "nutrition",
+  "synonyms",
+  "active",
+];
+const IN_FIELDS = PATCH_FIELDS.filter((f) => f !== "active");
 
 /**
  * The audit trail of one product, newest first (what `GET /v1/admin/products/{id}/history` reads). It starts
@@ -231,90 +274,177 @@ function historyOf(id) {
   return trails.get(id);
 }
 
-/** The editable record of the admin product screen (M2 §3.1 POST/PATCH /v1/admin/products). @param {Product} p */
+/** AdminProduct of the contract: the editable record, with every spelling and its version. @param {Product} p */
 function adminProduct(p) {
-  const { priceValidFrom } = catalogStore();
   return {
     id: p.id,
     slug: p.slug,
     kind: p.kind,
-    category: p.category,
+    category: categoryRef(p.category, "en"),
+    name: p.names.en,
     names: p.names,
-    synonyms: p.synonyms,
-    step: p.step,
-    shelf_life_h: p.shelf_life_h,
+    step: stepOf(p),
     tags: p.tags,
+    shelf_life_h: p.shelf_life_h,
+    image_url: null,
     active: p.active,
-    price:
-      p.price_paise == null
-        ? null
-        : {
-            price_paise: p.price_paise,
-            mrp_paise: p.mrp_paise,
-            hub_id: HUB_ID,
-            valid_from: priceValidFrom,
-          },
+    version: p.version,
+    nutrition: null,
+    synonyms: p.synonyms,
+    used_by_recipes: 0,
+    data_source: "real",
+    updated_at: "2026-09-10T08:30:00Z",
+    updated_by: null,
   };
+}
+
+/** The product as the API answers it, with `ETag: "<version>"`. @param {Product} p @param {Record<string, unknown>} [extra] @param {number} [status] */
+const saved = (p, extra = {}, status = 200) =>
+  HttpResponse.json(
+    { ...adminProduct(p), ...extra },
+    { status, headers: { etag: `"${p.version}"` } },
+  );
+
+/**
+ * What pydantic refuses in a ProductIn (`create`) or ProductPatch body, as 422 `request.invalid` items: unknown
+ * fields (both are closed), missing required ones, wrong types and ranges.
+ * @param {any} body @param {boolean} create
+ */
+function bodyErrors(body, create) {
+  /** @type {ReturnType<typeof fieldError>[]} */
+  const errors = [];
+  /** @param {string | (string | number)[]} field @param {string} message @param {string} type */
+  const bad = (field, message, type) => errors.push(fieldError(field, message, type));
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    return [fieldError([], "Input should be a valid dictionary", "model_attributes_type")];
+  const allowed = create ? IN_FIELDS : PATCH_FIELDS;
+  for (const k of Object.keys(body))
+    if (!allowed.includes(k)) bad(k, "Extra inputs are not permitted", "extra_forbidden");
+  if (create)
+    for (const k of ["slug", "kind", "category_id", "names", "step"])
+      if (body[k] === undefined) bad(k, "Field required", "missing");
+  const has = (/** @type {string} */ k) => body[k] !== undefined && body[k] !== null;
+  if (has("slug") && create && !(SLUG.test(body.slug) && body.slug.length <= 60))
+    bad(
+      "slug",
+      "String should match pattern '^[a-z0-9]+(-[a-z0-9]+)*$'",
+      "string_pattern_mismatch",
+    );
+  if (has("kind") && (typeof body.kind !== "string" || body.kind.length > 20))
+    bad("kind", "Input should be a valid string", "string_type");
+  if (has("category_id") && !UUID.test(String(body.category_id)))
+    bad("category_id", "Input should be a valid UUID", "uuid_parsing");
+  if (has("names")) {
+    if (typeof body.names !== "object" || Array.isArray(body.names))
+      bad("names", "Input should be a valid dictionary", "model_attributes_type");
+    else
+      for (const [k, v] of Object.entries(body.names)) {
+        if (!(/** @type {readonly string[]} */ (LANGS).includes(k)))
+          bad(["names", k], "Extra inputs are not permitted", "extra_forbidden");
+        else if (v !== null && (typeof v !== "string" || v.length > 80))
+          bad(["names", k], "String should have at most 80 characters", "string_too_long");
+      }
+  }
+  if (has("step")) {
+    const step = body.step;
+    if (typeof step !== "object" || Array.isArray(step))
+      bad("step", "Input should be a valid dictionary", "model_attributes_type");
+    else {
+      for (const k of Object.keys(step))
+        if (k !== "qty" && k !== "unit")
+          bad(["step", k], "Extra inputs are not permitted", "extra_forbidden");
+      if (!Number.isInteger(step.qty) || step.qty < 1 || step.qty > 100000)
+        bad(["step", "qty"], "Input should be a whole number from 1 to 100000", "int_parsing");
+      if (!UNITS.includes(step.unit))
+        bad(["step", "unit"], `Input should be one of ${UNITS.join(", ")}`, "enum");
+    }
+  }
+  if (
+    has("shelf_life_h") &&
+    !(Number.isInteger(body.shelf_life_h) && body.shelf_life_h >= 1 && body.shelf_life_h <= 8760)
+  )
+    bad("shelf_life_h", "Input should be a whole number from 1 to 8760", "less_than_equal");
+  if (
+    has("tags") &&
+    (!Array.isArray(body.tags) ||
+      body.tags.length > 20 ||
+      body.tags.some((/** @type {unknown} */ t) => typeof t !== "string" || t.length > 40))
+  )
+    bad("tags", "Input should be a list of up to 20 codes", "list_type");
+  if (has("synonyms")) {
+    if (!Array.isArray(body.synonyms) || body.synonyms.length > 30)
+      bad("synonyms", "Input should be a list of up to 30 spellings", "list_type");
+    else
+      body.synonyms.forEach((/** @type {any} */ s, /** @type {number} */ i) => {
+        if (typeof s !== "object" || s === null || Array.isArray(s)) {
+          bad(["synonyms", i], "Input should be a valid dictionary", "model_attributes_type");
+          return;
+        }
+        for (const k of Object.keys(s))
+          if (k !== "lang" && k !== "term")
+            bad(["synonyms", i, k], "Extra inputs are not permitted", "extra_forbidden");
+        if (!TERM_LANGS.includes(s.lang))
+          bad(
+            ["synonyms", i, "lang"],
+            "Input should be 'en', 'hi', 'mr' or 'hinglish'",
+            "literal_error",
+          );
+        if (typeof s.term !== "string" || s.term.length < 1 || s.term.length > 60)
+          bad(["synonyms", i, "term"], "String should have 1 to 60 characters", "string_too_long");
+      });
+  }
+  if (has("nutrition") && (typeof body.nutrition !== "object" || Array.isArray(body.nutrition)))
+    bad("nutrition", "Input should be a valid dictionary", "model_attributes_type");
+  if (has("active") && typeof body.active !== "boolean")
+    bad("active", "Input should be a valid boolean", "bool_parsing");
+  return errors;
 }
 
 /**
- * Validates a whole editable product (what a PATCH leaves behind, or a POST body) and returns the
- * 422 problem for the first failures, as `errors: [{ field, message }]`.
- * @param {any} v
- * @returns {{ errors: { field: string, message: string }[], value?: Omit<Product, "id" | "slug" | "price_paise" | "mrp_paise"> }}
+ * catalog.admin `checked_names`: all three names, spaces collapsed, or the 422 `catalog.names_incomplete` to send.
+ * @param {Record<string, string | null | undefined>} names
+ * @returns {{ en: string, hi: string, mr: string } | Response}
  */
-function validateProduct(v) {
-  /** @type {{ field: string, message: string }[]} */
-  const errors = [];
-  const bad = (/** @type {string} */ field, /** @type {string} */ message) =>
-    errors.push({ field, message });
-  const trimmed = (/** @type {unknown} */ x) => (typeof x === "string" ? x.trim() : "");
-  const names = {
-    en: trimmed(v?.names?.en),
-    hi: trimmed(v?.names?.hi),
-    mr: trimmed(v?.names?.mr),
+function checkedNames(names) {
+  const given = {
+    en: (names.en ?? "").split(/\s+/).filter(Boolean).join(" "),
+    hi: (names.hi ?? "").split(/\s+/).filter(Boolean).join(" "),
+    mr: (names.mr ?? "").split(/\s+/).filter(Boolean).join(" "),
   };
-  for (const [lang, label] of /** @type {const} */ ([
-    ["en", "English"],
-    ["hi", "Hindi"],
-    ["mr", "Marathi"],
-  ])) {
-    if (!names[lang]) bad(`names.${lang}`, `Add the ${label} name`);
-    else if (names[lang].length > 80) bad(`names.${lang}`, "Keep the name under 80 characters");
-  }
-  if (!catalogStore().categories.some((c) => c.slug === v?.category))
-    bad("category", "Pick a category");
-  if (!KINDS.includes(v?.kind)) bad("kind", "Pick a kind");
-  if (!UNITS.includes(v?.step?.unit)) bad("step.unit", "Pick a unit");
-  if (!Number.isInteger(v?.step?.qty) || v.step.qty < 1 || v.step.qty > 100000)
-    bad("step.qty", "Enter a whole number above 0");
-  if (!Number.isInteger(v?.shelf_life_h) || v.shelf_life_h < 1 || v.shelf_life_h > 100000)
-    bad("shelf_life_h", "Enter a whole number of hours above 0");
-  if (!Array.isArray(v?.tags) || v.tags.some((/** @type {unknown} */ t) => typeof t !== "string"))
-    bad("tags", "Tags must be a list of codes");
-  if (!Array.isArray(v?.synonyms)) bad("synonyms", "Spellings must be a list");
-  if (typeof v?.active !== "boolean") bad("active", "Say whether the product is active");
-  if (errors.length) return { errors };
-  return {
-    errors,
-    value: {
-      names,
-      category: v.category,
-      kind: v.kind,
-      step: { qty: v.step.qty, unit: v.step.unit },
-      shelf_life_h: v.shelf_life_h,
-      tags: [...new Set(/** @type {string[]} */ (v.tags))],
-      synonyms: [
-        ...new Set(/** @type {string[]} */ (v.synonyms).map((s) => s.trim()).filter(Boolean)),
-      ],
-      active: v.active,
-    },
-  };
+  const missing = LANGS.filter((lang) => !given[lang]);
+  return missing.length
+    ? problem(422, "catalog.names_incomplete", "A name is needed in English, Hindi and Marathi.", {
+        missing,
+      })
+    : given;
 }
 
+/** The tags without repeats, or the 422 `catalog.tag_unknown` to send. @param {string[]} tags */
+function checkedTags(tags) {
+  const unknown = [...new Set(tags.filter((t) => !TAG_CODES.includes(t)))].sort();
+  return unknown.length
+    ? problem(422, "catalog.tag_unknown", "Unknown tags.", { tags: unknown })
+    : [...new Set(tags)];
+}
+
+/** The slug of the category with this id, or null. @param {string} id */
+const categorySlugOf = (id) =>
+  catalogStore().categories.find((c) => categoryId(c.slug) === id)?.slug ?? null;
+const categoryUnknown = () => problem(422, "catalog.category_unknown", "No such category.");
+
+/** The fields the audit log keeps (catalog.admin `_snapshot`). @param {Product} p */
+const snapshot = (p) => ({
+  category_id: categoryId(p.category),
+  names: p.names,
+  shelf_life_h: p.shelf_life_h,
+  tags: p.tags,
+  synonyms: p.synonyms,
+  active: p.active,
+});
+
 const forbidden = () => problem(403, "auth.forbidden", "Only an admin can change the catalog");
-const invalid = (/** @type {{ field: string, message: string }[]} */ errors) =>
-  problem(422, "request.invalid", "Check the highlighted fields", { errors });
+const invalid = (/** @type {ReturnType<typeof fieldError>[]} */ errors) =>
+  problem(422, "request.invalid", "Request validation failed", { errors });
 
 export const catalogHandlers = [
   // GET /v1/products?kind=&category=&tag=&cursor=&limit= → active products A to Z by English name.
@@ -387,14 +517,12 @@ export const catalogHandlers = [
     });
   }),
 
-  // GET /v1/admin/products/{id} → @proposal (not in the contract yet): the editable record (all names,
-  // spellings, inactive too).
+  // GET /v1/admin/products/{id} (M2 §3.3, admin and hub manager) → AdminProduct, with `ETag: "<version>"`.
   http.get("*/v1/admin/products/:id", ({ request, params }) => {
-    if (roleOf(request) !== "admin") return forbidden();
+    const role = roleOf(request);
+    if (role !== "admin" && role !== "hub_manager") return forbidden();
     const p = catalogStore().products.find((x) => x.id === params.id);
-    return p
-      ? HttpResponse.json(adminProduct(p))
-      : problem(404, "catalog.product_not_found", "No such product");
+    return p ? saved(p) : problem(404, "catalog.product_not_found", "No such product");
   }),
 
   // GET /v1/admin/products/{id}/history (M2 §3.3, admin and hub_manager) → { items: [HistoryEntry] }, newest
@@ -408,65 +536,147 @@ export const catalogHandlers = [
     return HttpResponse.json({ items: historyOf(p.id).slice(0, 100) });
   }),
 
-  // PATCH /v1/admin/products/{id} (listed in M2 §3, not shipped; the body is a @proposal): any editable field; the Idempotency-Key makes a retry safe.
-  http.patch("*/v1/admin/products/:id", ({ request, params }) =>
-    idempotent(request, (body) => {
-      if (roleOf(request) !== "admin") return forbidden();
-      const p = catalogStore().products.find((x) => x.id === params.id);
-      if (!p) return problem(404, "catalog.product_not_found", "No such product");
-      const before = adminProduct(p);
-      const { errors, value } = validateProduct({ ...before, ...body });
-      if (!value) return invalid(errors);
-      Object.assign(p, value);
-      const after = adminProduct(p);
-      /** @type {Record<string, { from: unknown, to: unknown }>} */
-      const changed = {};
-      for (const key of /** @type {const} */ ([
-        "names",
-        "synonyms",
-        "category",
-        "step",
-        "shelf_life_h",
-        "tags",
-        "active",
-      ]))
-        if (JSON.stringify(before[key]) !== JSON.stringify(after[key]))
-          changed[key] = { from: before[key], to: after[key] };
-      if (Object.keys(changed).length)
-        historyOf(p.id).unshift({
-          at: new Date().toISOString(),
-          by: { id: mockUuid("a100", 1), name: "Neha Iyer" },
-          action: "catalog.product_updated",
-          changed,
-        });
-      return HttpResponse.json(after);
-    }),
-  ),
+  // PATCH /v1/admin/products/{id} (M2 §3.3, admin): a ProductPatch of the fields to change, with If-Match: the version
+  // as read (428 request.precondition_required without it, 412 catalog.version_conflict when stale). Slug, kind and
+  // step never change (422 catalog.field_immutable); `synonyms` replaces the whole list. → ProductSaved. A change
+  // that changes nothing keeps the version and writes no history.
+  http.patch("*/v1/admin/products/:id", async ({ request, params }) => {
+    if (roleOf(request) !== "admin") return forbidden();
+    const ifMatch = request.headers.get("if-match");
+    if (ifMatch === null)
+      return problem(
+        428,
+        "request.precondition_required",
+        'Send If-Match with the ETag from your last read, e.g. If-Match: "3".',
+      );
+    const body = /** @type {any} */ (await request.json().catch(() => null));
+    const errors = bodyErrors(body, false);
+    if (errors.length) return invalid(errors);
+    const immutable = ["slug", "kind", "step"].filter((k) => k in body);
+    if (immutable.length)
+      return problem(
+        422,
+        "catalog.field_immutable",
+        "Slug, kind and step never change: create a new product and deactivate this one.",
+        { fields: immutable },
+      );
+    const nulls = Object.keys(body)
+      .filter((k) => body[k] === null && k !== "shelf_life_h" && k !== "nutrition")
+      .sort();
+    if (nulls.length)
+      return problem(422, "request.invalid", `These cannot be null: ${nulls.join(", ")}.`);
+    const p = catalogStore().products.find((x) => x.id === params.id);
+    if (!p) return problem(404, "catalog.product_not_found", "No such product");
+    const tag = ifMatch
+      .trim()
+      .replace(/^W\//, "")
+      .replace(/^"+|"+$/g, "");
+    if (!/^\d+$/.test(tag) || Number(tag) !== p.version)
+      return problem(
+        412,
+        "catalog.version_conflict",
+        "Someone else saved this product; reload it.",
+      );
 
-  // POST /v1/admin/products (listed in M2 §3, not shipped; the body is a @proposal; admin, Idempotency-Key
-  // required). A new product has no price
-  // until a price list includes it.
+    const next = { ...p };
+    if (body.names) {
+      const names = checkedNames(body.names);
+      if (names instanceof Response) return names;
+      next.names = names;
+    }
+    if (body.tags) {
+      const tags = checkedTags(body.tags);
+      if (tags instanceof Response) return tags;
+      next.tags = tags;
+    }
+    if (body.category_id) {
+      const slug = categorySlugOf(body.category_id);
+      if (!slug) return categoryUnknown();
+      next.category = slug;
+    }
+    if ("shelf_life_h" in body) next.shelf_life_h = body.shelf_life_h;
+    if (body.synonyms)
+      next.synonyms = body.synonyms.map((/** @type {Synonym} */ s) => ({
+        lang: s.lang,
+        term: s.term,
+      }));
+    if (typeof body.active === "boolean") next.active = body.active;
+
+    const [before, after] = [snapshot(p), snapshot(next)];
+    /** @type {Record<string, { from: unknown, to: unknown }>} */
+    const changed = {};
+    for (const key of /** @type {(keyof typeof before)[]} */ (Object.keys(before)))
+      if (JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+        changed[key] = { from: before[key], to: after[key] };
+    if (Object.keys(changed).length) {
+      Object.assign(p, next, { version: p.version + 1 });
+      historyOf(p.id).unshift({
+        at: new Date().toISOString(),
+        by: { id: mockUuid("a100", 1), name: "Neha Iyer" },
+        action: "catalog.product_updated",
+        changed,
+      });
+    }
+    return saved(p, { recipes_recomputed: [] });
+  }),
+
+  // POST /v1/admin/products (M2 §3.3, admin, Idempotency-Key): a ProductIn → 201 AdminProduct, active, version 1.
+  // 409 catalog.slug_taken; 422 catalog.kind_not_editable (only veg, fruit, staple, salad), catalog.names_incomplete,
+  // catalog.tag_unknown, catalog.category_unknown. A new product has no price until a price list includes it.
   http.post("*/v1/admin/products", ({ request }) =>
     idempotent(request, (body) => {
       if (roleOf(request) !== "admin") return forbidden();
-      const { errors, value } = validateProduct({ active: true, ...body });
-      if (!value) return invalid(errors);
-      const slug = value.names.en
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
+      const errors = bodyErrors(body, true);
+      if (errors.length) return invalid(errors);
+      if (!EDITABLE_KINDS.includes(body.kind))
+        return problem(
+          422,
+          "catalog.kind_not_editable",
+          "The console creates vegetables, fruits, staples and salads.",
+        );
+      const names = checkedNames(body.names);
+      if (names instanceof Response) return names;
+      const tags = checkedTags(body.tags ?? []);
+      if (tags instanceof Response) return tags;
+      const category = categorySlugOf(body.category_id);
+      if (!category) return categoryUnknown();
       const { products } = catalogStore();
-      if (!slug || products.some((x) => x.slug === slug))
-        return problem(409, "catalog.product_exists", "A product with this name already exists");
+      if (products.some((x) => x.slug === body.slug))
+        return problem(409, "catalog.slug_taken", "Another product has this slug.");
       const p = {
-        ...value,
         id: mockUuid("b000", products.length + 1),
-        slug,
+        slug: /** @type {string} */ (body.slug),
+        names,
+        category,
+        kind: /** @type {string} */ (body.kind),
+        step: { qty: body.step.qty, unit: body.step.unit },
+        shelf_life_h: body.shelf_life_h ?? null,
         price_paise: null,
         mrp_paise: null,
+        tags,
+        synonyms: (body.synonyms ?? []).map((/** @type {Synonym} */ s) => ({
+          lang: s.lang,
+          term: s.term,
+        })),
+        active: true,
+        version: 1,
       };
       products.push(p);
-      return HttpResponse.json(adminProduct(p), { status: 201 });
+      return saved(p, {}, 201);
     }),
   ),
+
+  // GET /v1/categories (M2 §3.1) → Categories: every category with its names; top-level ones have no parent.
+  http.get("*/v1/categories", ({ request }) => {
+    const lang = langOf(request);
+    return HttpResponse.json({
+      items: catalogStore().categories.map((c) => ({
+        id: categoryId(c.slug),
+        slug: c.slug,
+        name: c.names[lang],
+        names: c.names,
+        parent_id: null,
+      })),
+    });
+  }),
 ];

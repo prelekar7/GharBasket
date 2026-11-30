@@ -17,9 +17,12 @@ import { isNotShipped, NOT_SHIPPED_MESSAGE } from "./proposal.js";
  *   image_url: string | null, price: HubPrice | null, active?: boolean }} ProductRow
  * A category, derived from the products' `category` (there is no category list in the contract).
  * @typedef {{ id: string, slug: string, name: string, product_count: number }} CategoryRow
- * GET /v1/admin/products/{id}: the editable record (@proposal, not in the contract yet).
- * @typedef {{ id: string, slug: string, kind: string, category: string, names: Names, synonyms: string[],
- *   step: Step, shelf_life_h: number, tags: string[], active: boolean, price: HubPrice | null }} ProductRecord
+ * GET /v1/admin/products/{id} (contract AdminProduct): the editable record, with every spelling and the
+ * `version` a change sends back as If-Match. It has no price: the price is the hub's, on GET /v1/products/{id}.
+ * @typedef {{ id: string, slug: string, kind: string, category: { id: string, slug: string, name: string },
+ *   name: string, names: Names, synonyms: { lang: "en" | "hi" | "mr" | "hinglish", term: string }[],
+ *   step: Step & { label: string }, shelf_life_h: number | null, tags: string[], active: boolean, version: number,
+ *   image_url: string | null, used_by_recipes: number }} ProductRecord
  */
 
 /**
@@ -43,7 +46,11 @@ export const KINDS = [
   { value: "fruit", label: "Fruit" },
   { value: "staple", label: "Staple" },
   { value: "kit", label: "Kit" },
+  { value: "salad", label: "Salad" },
 ];
+
+/** The kinds the console adds (anything else is `catalog.kind_not_editable`; kits are made on the Kits page). */
+export const NEW_PRODUCT_KINDS = KINDS.filter((k) => k.value !== "kit");
 
 export const UNITS = ["g", "kg", "ml", "l", "piece", "bunch", "pack"].map((u) => ({
   value: u,
