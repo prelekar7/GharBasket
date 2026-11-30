@@ -16,91 +16,46 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { CheckIcon } from "@/components/icons.jsx";
 import { LinkButton } from "@/components/LinkButton.jsx";
-import { formatDay, KINDS, shortName, stepLabel, TAGS, UNITS } from "@/lib/catalog.js";
-import { saveProduct } from "./actions.js";
+import {
+  formatDay,
+  kindLabel,
+  NEW_PRODUCT_KINDS,
+  shortName,
+  stepLabel,
+  TAGS,
+  UNITS,
+} from "@/lib/catalog.js";
+import { createProduct, editProduct } from "./actions.js";
 import { HistorySheet } from "./HistorySheet.jsx";
+import { changesOf, check, createBody, slugOf, toForm } from "./product-form.js";
 
 /** @typedef {import("@/lib/catalog.js").ProductRecord} ProductRecord */
-/** @typedef {import("./actions.js").ProductInput} ProductInput */
-
-/**
- * @typedef {object} Form what the fields hold, as typed
- * @property {string} en @property {string} hi @property {string} mr
- * @property {string} synonyms comma-separated
- * @property {string} category @property {string} kind
- * @property {string} qty @property {string} unit @property {string} shelf
- * @property {string[]} tags @property {boolean} active
- */
-
-/** @param {ProductRecord | null} p @returns {Form} */
-const toForm = (p) => ({
-  en: p?.names.en ?? "",
-  hi: p?.names.hi ?? "",
-  mr: p?.names.mr ?? "",
-  synonyms: p?.synonyms.join(", ") ?? "",
-  category: p?.category ?? "",
-  kind: p?.kind ?? "veg",
-  qty: String(p?.step.qty ?? ""),
-  unit: p?.step.unit ?? "g",
-  shelf: String(p?.shelf_life_h ?? ""),
-  tags: p?.tags ?? [],
-  active: p?.active ?? true,
-});
+/** @typedef {import("./product-form.js").Form} Form */
 
 /** @param {string} s */
 const whole = (s) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : Number.NaN);
 
-/** @param {Form} f @returns {ProductInput} */
-const toInput = (f) => ({
-  names: { en: f.en.trim(), hi: f.hi.trim(), mr: f.mr.trim() },
-  synonyms: f.synonyms
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean),
-  category: f.category,
-  kind: f.kind,
-  step: { qty: whole(f.qty), unit: f.unit },
-  shelf_life_h: whole(f.shelf),
-  tags: f.tags,
-  active: f.active,
-});
-
 /**
- * The same checks the API makes, so people see what to fix before sending.
- * @param {Form} f
- * @returns {Record<string, string>}
+ * Edit one product (M2, admin), or add a new one when `product` is null. A change sends only the fields that changed,
+ * with the version it read as `If-Match`, and offers Undo; a new product sends an Idempotency-Key made for this
+ * save. What you typed stays if the save fails. Slug, kind and step never change once a product exists.
+ * @param {{ product: ProductRecord | null, price: import("@/lib/catalog.js").HubPrice | null,
+ *   categories: { id: string, name: string }[], hubName: string }} props
  */
-function check(f) {
-  /** @type {Record<string, string>} */
-  const e = {};
-  if (!f.en.trim()) e["names.en"] = "Add the English name";
-  if (!f.hi.trim()) e["names.hi"] = "Add the Hindi name";
-  if (!f.mr.trim()) e["names.mr"] = "Add the Marathi name";
-  if (!f.category) e.category = "Pick a category";
-  const qty = whole(f.qty);
-  if (!(qty >= 1)) e["step.qty"] = "Enter a whole number above 0";
-  const shelf = whole(f.shelf);
-  if (!(shelf >= 1)) e.shelf_life_h = "Enter a whole number of hours above 0";
-  return e;
-}
-
-/**
- * Edit one product (M2, admin), or add a new one when `product` is null. Saving sends an
- * Idempotency-Key made for this save, offers Undo, and keeps what you typed if the save fails.
- * @param {{ product: ProductRecord | null, categories: import("@/lib/catalog.js").CategoryRow[], hubName: string }} props
- */
-export function ProductEditView({ product, categories, hubName }) {
+export function ProductEditView({ product, price, categories, hubName }) {
   const router = useRouter();
   const [saved, setSaved] = useState(product);
   const [form, setForm] = useState(() => toForm(product));
+  /** While true, the slug follows the English name; typing in the slug field stops that. */
+  const [slugFollows, setSlugFollows] = useState(product === null);
   const [errors, setErrors] = useState(/** @type {Record<string, string>} */ ({}));
   const [formError, setFormError] = useState("");
   const [saving, startSaving] = useTransition();
-  /** One Idempotency-Key per save intent: made on the first press, dropped when the values change. */
+  /** One Idempotency-Key per new product: made on the first press, dropped when the values change. */
   const key = useRef(/** @type {string | null} */ (null));
 
   const isNew = product === null;
-  const dirty = JSON.stringify(toForm(saved)) !== JSON.stringify(form);
+  const dirty = saved !== null && Object.keys(changesOf(saved, form)).length > 0;
   const tagOptions = [...new Set([...TAGS, ...form.tags])];
 
   /**
@@ -109,78 +64,92 @@ export function ProductEditView({ product, categories, hubName }) {
    */
   function set(field, value) {
     key.current = null;
-    setForm((f) => ({ ...f, [field]: value }));
+    setForm((f) => ({
+      ...f,
+      [field]: value,
+      ...(field === "en" && slugFollows ? { slug: slugOf(/** @type {string} */ (value)) } : {}),
+    }));
   }
 
   /** @param {string} field */
   const error = (field) => errors[field];
 
-  /**
-   * @param {ProductInput} input
-   * @param {ProductRecord | null} previous
-   */
-  function send(input, previous) {
+  /** @param {import("./actions.js").SaveResult} result @returns {result is { ok: true, product: ProductRecord }} */
+  function settled(result) {
+    if (result.ok) {
+      setFormError("");
+      setErrors({});
+      return true;
+    }
+    setErrors(result.fields);
+    setFormError(result.message);
+    return false;
+  }
+
+  const offline = () => ({
+    ok: /** @type {const} */ (false),
+    message: "That did not go through. Check your connection and try again.",
+    fields: {},
+  });
+
+  function add() {
     key.current ??= crypto.randomUUID();
     const idempotencyKey = key.current;
     startSaving(async () => {
-      const result = await saveProduct(previous?.id ?? null, input, idempotencyKey).catch(() => ({
-        ok: /** @type {const} */ (false),
-        message: "That did not go through. Check your connection and try again.",
-        fields: {},
-      }));
-      if (!result.ok) {
-        setErrors(result.fields);
-        setFormError(result.message);
-        return;
-      }
+      const result = await createProduct(createBody(form), idempotencyKey).catch(offline);
+      if (!settled(result)) return;
       key.current = null;
-      setFormError("");
-      setErrors({});
-      if (!previous) {
-        toast(`${result.product.names.en} added`);
-        router.replace(`/catalog/${result.product.id}`);
-        return;
-      }
+      toast(`${result.product.names.en} added`);
+      router.replace(`/catalog/${result.product.id}`);
+    });
+  }
+
+  /** @param {ProductRecord} before */
+  function edit(before) {
+    startSaving(async () => {
+      const patch = changesOf(before, form);
+      const result = await editProduct(before.id, before.version, patch).catch(offline);
+      if (!settled(result)) return;
       setSaved(result.product);
       setForm(toForm(result.product));
       toast(`${result.product.names.en} saved`, {
-        action: { label: "Undo", onClick: () => undo(previous, result.product) },
+        action: { label: "Undo", onClick: () => undo(before, result.product) },
       });
       router.refresh();
     });
   }
 
-  /** Puts the product back as it was before the save (a new save with its own key). @param {ProductRecord} before @param {ProductRecord} after */
+  /** Puts back what the save changed (a new PATCH, at the saved version). @param {ProductRecord} before @param {ProductRecord} after */
   function undo(before, after) {
-    key.current = null;
     startSaving(async () => {
-      const result = await saveProduct(after.id, toInput(toForm(before)), crypto.randomUUID());
+      const patch = changesOf(after, toForm(before));
+      const result = await editProduct(after.id, after.version, patch);
       if (result.ok) {
         setSaved(result.product);
         setForm(toForm(result.product));
         toast("Change undone");
         router.refresh();
       } else {
-        toast("Could not undo. Edit the product to change it back.");
+        toast(result.message);
       }
     });
   }
 
   function onSave() {
-    const found = check(form);
+    const found = check(form, isNew);
     setErrors(found);
     if (Object.keys(found).length) {
       setFormError("Check the highlighted fields and try again.");
       return;
     }
     setFormError("");
-    send(toInput(form), product === null ? null : saved);
+    if (saved) edit(saved);
+    else add();
   }
 
   const title = isNew ? "Add product" : saved?.names.en || "Product";
-  const categoryName = categories.find((c) => c.slug === form.category)?.name;
-  const price = saved?.price ?? null;
-  const step = { qty: whole(form.qty), unit: form.unit };
+  const categoryName = categories.find((c) => c.id === form.category)?.name;
+  const step = saved ? saved.step : { qty: whole(form.qty), unit: form.unit };
   const stepText = Number.isFinite(step.qty) ? stepLabel(step) : "—";
 
   return (
@@ -240,19 +209,35 @@ export function ProductEditView({ product, categories, hubName }) {
                     label={label}
                     value={form[lang]}
                     onChange={(v) => set(lang, v)}
-                    isInvalid={!!error(`names.${lang}`)}
-                    errorMessage={error(`names.${lang}`)}
+                    isInvalid={!!error(lang)}
+                    errorMessage={error(lang)}
                   />
                 ))
               }
             </div>
             <TextField
               label="Other spellings people type"
-              description="Comma-separated. Devanagari and Hinglish both work."
+              description="Comma-separated, in English letters (Hinglish too). Hindi and Marathi spellings already saved stay as they are."
               value={form.synonyms}
               onChange={(v) => set("synonyms", v)}
+              isInvalid={!!error("synonyms")}
+              errorMessage={error("synonyms")}
               className="max-w-none!"
             />
+            {isNew && (
+              <TextField
+                label="Slug"
+                description="Its name in links and exports. Lowercase words joined by hyphens; it never changes."
+                value={form.slug}
+                onChange={(v) => {
+                  setSlugFollows(false);
+                  set("slug", v);
+                }}
+                isInvalid={!!error("slug")}
+                errorMessage={error("slug")}
+                className="max-w-[360px]!"
+              />
+            )}
           </Card>
 
           <Card title="How it’s sold">
@@ -262,31 +247,42 @@ export function ProductEditView({ product, categories, hubName }) {
                 value={form.category}
                 onChange={(v) => set("category", v)}
                 placeholder="Pick a category"
-                options={categories.map((c) => ({ value: c.slug, label: c.name }))}
-                error={error("category")}
+                options={categories.map((c) => ({ value: c.id, label: c.name }))}
+                error={error("category_id")}
               />
-              <TextField
-                label="Step size"
-                inputMode="numeric"
-                description="One tap on + adds this much"
-                value={form.qty}
-                onChange={(v) => set("qty", v)}
-                isInvalid={!!error("step.qty")}
-                errorMessage={error("step.qty")}
-              />
-              <Select
-                label="Unit"
-                value={form.unit}
-                onChange={(v) => set("unit", v)}
-                options={UNITS}
-              />
+              {isNew && (
+                <>
+                  <TextField
+                    label="Step size"
+                    inputMode="numeric"
+                    description="One tap on + adds this much"
+                    value={form.qty}
+                    onChange={(v) => set("qty", v)}
+                    isInvalid={!!error("qty")}
+                    errorMessage={error("qty")}
+                  />
+                  <Select
+                    label="Unit"
+                    value={form.unit}
+                    onChange={(v) => set("unit", v)}
+                    options={UNITS}
+                  />
+                </>
+              )}
             </div>
-            <SegmentedControl
-              label="Kind"
-              value={form.kind}
-              onChange={(v) => set("kind", v)}
-              options={KINDS}
-            />
+            {isNew ? (
+              <SegmentedControl
+                label="Kind"
+                value={form.kind}
+                onChange={(v) => set("kind", v)}
+                options={NEW_PRODUCT_KINDS}
+              />
+            ) : (
+              <p className="text-sm leading-5 text-fg-secondary">
+                Sold in steps of {stepText} · {kindLabel(form.kind)}. Step and kind never change: to
+                sell it another way, add a new product and switch this one off.
+              </p>
+            )}
             <TextField
               label="Shelf life (hours)"
               inputMode="numeric"
@@ -326,7 +322,7 @@ export function ProductEditView({ product, categories, hubName }) {
               <>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-sm leading-5 text-fg-secondary">
-                    Per {stepLabel(saved?.step ?? step)}, from {formatDay(price.valid_from)}
+                    Per {stepText}, from {formatDay(price.valid_from)}
                   </span>
                   <MoneyText paise={price.price_paise} size="lg" />
                 </div>
@@ -356,14 +352,16 @@ export function ProductEditView({ product, categories, hubName }) {
               />
             </Card>
           )}
-          <Card>
-            <Switch
-              label="Active"
-              description="Inactive products leave search, boxes and price lists from the next week"
-              isSelected={form.active}
-              onChange={(v) => set("active", v)}
-            />
-          </Card>
+          {!isNew && (
+            <Card>
+              <Switch
+                label="Active"
+                description="Inactive products leave search, boxes and price lists from the next week"
+                isSelected={form.active}
+                onChange={(v) => set("active", v)}
+              />
+            </Card>
+          )}
         </aside>
       </div>
     </>

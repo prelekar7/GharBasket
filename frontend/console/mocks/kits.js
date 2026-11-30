@@ -184,6 +184,7 @@ export const kitsHandlers = [
         tags: tagsOf(found.lines),
         synonyms: [],
         active: false,
+        version: 1,
       });
       /** @type {MockKit} */
       const kit = {

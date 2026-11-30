@@ -56,7 +56,6 @@ test("GET /v1/products rows are ProductOut: uuid ids, no `active`, a category ob
     assert.deepEqual(keys(p.category), ["id", "name", "slug"]);
     assert.match(p.category.id, UUID);
   }
-  // the contract has no category list (GET /v1/categories): the page derives it from the products
 });
 
 test("GET /v1/prices is PriceListOut and joins to products by product_id", async () => {

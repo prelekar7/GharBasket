@@ -7,12 +7,12 @@ import { catalogHandlers } from "./catalog.js";
 
 /**
  * @param {string} method @param {string} path
- * @param {{ body?: unknown, role?: string, key?: string }} [options]
+ * @param {{ body?: unknown, role?: string, ifMatch?: string }} [options]
  */
-async function call(method, path, { body, role = "admin", key } = {}) {
+async function call(method, path, { body, role = "admin", ifMatch } = {}) {
   const headers = /** @type {Record<string, string>} */ ({ "x-gb-role": role });
   if (body !== undefined) headers["content-type"] = "application/json";
-  if (key) headers["idempotency-key"] = key;
+  if (ifMatch) headers["if-match"] = ifMatch;
   const response = await getResponse(
     catalogHandlers,
     new Request(`http://mock.gharbasket.local${path}`, {
@@ -36,7 +36,8 @@ test("product history: the creation first, then every PATCH with what changed, n
   assert.deepEqual(keys(first.body.items[0]), ["action", "at", "by", "changed"]);
   assert.equal(first.body.items.at(-1).action, "catalog.product_created");
 
-  const patched = await call("PATCH", path, { key: crypto.randomUUID(), body: { active: false } });
+  const { version } = (await call("GET", path)).body;
+  const patched = await call("PATCH", path, { ifMatch: `"${version}"`, body: { active: false } });
   assert.equal(patched.status, 200);
   const after = await call("GET", `${path}/history`);
   assert.equal(after.body.items.length, first.body.items.length + 1);
