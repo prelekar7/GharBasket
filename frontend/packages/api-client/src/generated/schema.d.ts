@@ -159,6 +159,74 @@ export interface paths {
         patch: operations["patch_hub_v1_admin_hubs__hub_id__patch"];
         trace?: never;
     };
+    "/v1/admin/kits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a kit from a recipe (admin; Idempotency-Key; created inactive; audit-logged) */
+        post: operations["create_kit_v1_admin_kits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/kits/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The kit a recipe and servings would make, without saving it */
+        get: operations["preview_kit_v1_admin_kits_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/kits/{product_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One kit with its lines (ETag: the product's version) */
+        get: operations["get_kit_v1_admin_kits__product_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/kits/{product_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remake a kit's lines from its recipe as it is now (admin; audit-logged if changed) */
+        post: operations["regenerate_kit_v1_admin_kits__product_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/ngos": {
         parameters: {
             query?: never;
@@ -4744,6 +4812,59 @@ export interface components {
         AdminFestivals: {
             /** Items */
             items: components["schemas"]["AdminFestival"][];
+        };
+        /** AdminKit */
+        AdminKit: {
+            /**
+             * Active
+             * @description False until M6 assembles kits (catalog.kit_not_sellable)
+             */
+            active: boolean;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            generated_by: components["schemas"]["gharbasket__modules__catalog__schemas__UserRef"] | null;
+            /** Lines */
+            lines: components["schemas"]["KitLineOut"][];
+            /** Name */
+            name: string;
+            names: components["schemas"]["Names"];
+            /**
+             * Product Id
+             * Format: uuid
+             */
+            product_id: string;
+            recipe: components["schemas"]["KitRecipe"];
+            /**
+             * Recipe Version
+             * @description The recipe version the lines were made from
+             */
+            recipe_version: number;
+            /** Servings */
+            servings: number;
+            /** Shelf Life H */
+            shelf_life_h: number | null;
+            /** Slug */
+            slug: string;
+            /**
+             * Stale
+             * @description The recipe changed since; regenerate to follow it
+             */
+            stale: boolean;
+            /** Tags */
+            tags: string[];
+            /**
+             * Version
+             * @description The product's version (ETag)
+             */
+            version: number;
         };
         /** AdminPayoutOut */
         AdminPayoutOut: {
@@ -9602,6 +9723,99 @@ export interface components {
              * @example 500
              */
             points: number;
+        };
+        /** KitIn */
+        KitIn: {
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** @description Default from the recipe's names */
+            names?: components["schemas"]["NamesIn"] | null;
+            /**
+             * Recipe Id
+             * Format: uuid
+             */
+            recipe_id: string;
+            /**
+             * Servings
+             * @example 4
+             */
+            servings: number;
+            /**
+             * Shelf Life H
+             * @default 24
+             */
+            shelf_life_h: number;
+            /**
+             * Slug
+             * @description Default "<recipe slug>-kit-<servings>"
+             */
+            slug?: string | null;
+        };
+        /** KitLineOut */
+        KitLineOut: {
+            /**
+             * Label
+             * @example 200 g
+             */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * Product Id
+             * Format: uuid
+             */
+            product_id: string;
+            /**
+             * Qty
+             * @description For one pack, in the ingredient unit
+             * @example 200
+             */
+            qty: number;
+            /**
+             * Slug
+             * @example onion
+             */
+            slug: string;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "g" | "ml" | "piece" | "bunch";
+        };
+        /** KitPreview */
+        KitPreview: {
+            /** Lines */
+            lines: components["schemas"]["KitLineOut"][];
+            names: components["schemas"]["Names"];
+            /**
+             * Slug
+             * @example pav-bhaji-kit-4
+             */
+            slug: string;
+            /**
+             * Tags
+             * @description The restricted tags of what goes in
+             */
+            tags: string[];
+        };
+        /** KitRecipe */
+        KitRecipe: {
+            /** Active */
+            active: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /** Version */
+            version: number;
         };
         /**
          * KitchenCardOut
@@ -19570,6 +19784,272 @@ export interface operations {
             };
             /** @description request.precondition_required */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    create_kit_v1_admin_kits_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-active-role"?: string | null;
+                "Idempotency-Key"?: string | null;
+                "accept-language"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminKit"];
+                };
+            };
+            /** @description http.400: the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.recipe_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.kit_exists (product_id), catalog.slug_taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.recipe_inactive, catalog.kit_empty, catalog.kit_ingredient_inactive (product_ids), catalog.names_incomplete, catalog.category_unknown */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    preview_kit_v1_admin_kits_preview_get: {
+        parameters: {
+            query: {
+                recipe_id: string;
+                servings: number;
+            };
+            header?: {
+                "x-active-role"?: string | null;
+                "accept-language"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KitPreview"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.recipe_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.recipe_inactive, catalog.kit_empty, catalog.kit_ingredient_inactive (product_ids) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_kit_v1_admin_kits__product_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-active-role"?: string | null;
+                "accept-language"?: string | null;
+            };
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminKit"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.kit_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request.invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    regenerate_kit_v1_admin_kits__product_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-active-role"?: string | null;
+                "accept-language"?: string | null;
+            };
+            path: {
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminKit"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.kit_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description catalog.recipe_inactive, catalog.kit_empty, catalog.kit_ingredient_inactive (product_ids) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

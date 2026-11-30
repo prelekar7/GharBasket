@@ -596,3 +596,66 @@ class SendBackIn(BaseModel):
     model_config = {"extra": "forbid"}
 
     note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+# --- kits from recipes (spec §3.6) ---------------------------------------------------------------
+
+
+class KitIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    recipe_id: uuid.UUID
+    servings: int = Field(ge=1, le=12, examples=[4])
+    category_id: uuid.UUID
+    slug: str | None = Field(
+        default=None,
+        min_length=2,
+        max_length=60,
+        pattern=SLUG,
+        description='Default "<recipe slug>-kit-<servings>"',
+    )
+    names: NamesIn | None = Field(default=None, description="Default from the recipe's names")
+    shelf_life_h: int = Field(default=24, ge=1, le=8760)
+
+
+class KitLineOut(BaseModel):
+    product_id: uuid.UUID
+    slug: str = Field(examples=["onion"])
+    name: str
+    qty: float = Field(examples=[200], description="For one pack, in the ingredient unit")
+    unit: IngredientUnit
+    label: str = Field(examples=["200 g"])
+
+
+class KitRecipe(BaseModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+    active: bool
+    version: int
+
+
+class KitPreview(BaseModel):
+    slug: str = Field(examples=["pav-bhaji-kit-4"])
+    names: Names
+    tags: list[str] = Field(description="The restricted tags of what goes in")
+    lines: list[KitLineOut]
+
+
+class AdminKit(BaseModel):
+    product_id: uuid.UUID
+    slug: str
+    name: str
+    names: Names
+    category_id: uuid.UUID
+    active: bool = Field(description="False until M6 assembles kits (catalog.kit_not_sellable)")
+    shelf_life_h: int | None
+    tags: list[str]
+    version: int = Field(description="The product's version (ETag)")
+    recipe: KitRecipe
+    servings: int
+    recipe_version: int = Field(description="The recipe version the lines were made from")
+    stale: bool = Field(description="The recipe changed since; regenerate to follow it")
+    lines: list[KitLineOut]
+    generated_at: datetime
+    generated_by: UserRef | None
