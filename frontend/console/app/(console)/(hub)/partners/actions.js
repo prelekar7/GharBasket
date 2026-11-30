@@ -2,6 +2,7 @@
 
 import { refresh } from "next/cache";
 import { ApiProblem, apiPost, apiPut } from "@/lib/api.js";
+import { currentHub } from "@/lib/hub.js";
 import { fieldErrors, humanMessage } from "@/lib/ops-errors.js";
 
 /**
@@ -89,6 +90,58 @@ export async function saveRates(hubId, rates) {
         "partners.rate_invalid":
           "A rate or its start date is not allowed. The start date must be today or later.",
       }),
+    };
+  }
+}
+
+/**
+ * Starts the application of a rider or packer who has no household (`POST /v1/hubs/{id}/partner-applications`, M8 §3.1):
+ * the hub manager types the phone the person signed in to the app with. The person then uploads documents and takes
+ * training from the app, as for any application. One Idempotency-Key per attempt; the caller reuses it on a retry.
+ * @param {string} idempotencyKey
+ * @param {{ kind: "rider" | "packer", phone_e164: string, display_name: string }} input
+ * @returns {Promise<{ ok: true, id: string } | { ok: false, message: string, fields: Record<string, string> }>}
+ */
+export async function createApplication(idempotencyKey, input) {
+  const hub = await currentHub();
+  try {
+    const created = await apiPost(
+      `/v1/hubs/${encodeURIComponent(hub.id)}/partner-applications`,
+      input,
+      { idempotencyKey },
+    );
+    refresh();
+    return { ok: true, id: created.id };
+  } catch (e) {
+    const fields = fieldErrors(e);
+    if (e instanceof ApiProblem) {
+      if (e.code === "partners.user_not_found")
+        fields.phone =
+          "Nobody has signed in to the app with this number. Ask them to sign in once, then add them.";
+      if (e.code === "partners.display_name_invalid") fields.name = "Use 2 to 40 characters";
+      if (e.code === "partners.already_applied") refresh();
+    }
+    if ("phone_e164" in fields) {
+      delete fields.phone_e164;
+      fields.phone = "Enter a 10-digit mobile number";
+    }
+    if ("display_name" in fields) {
+      delete fields.display_name;
+      fields.name = "Use 2 to 40 characters";
+    }
+    return {
+      ok: false,
+      fields,
+      message: Object.keys(fields).length
+        ? ""
+        : humanMessage(e, {
+            "partners.kind_invalid": "Only riders and packers are added this way.",
+            "partners.already_applied":
+              e instanceof ApiProblem && e.extra.partner_id
+                ? "This person is already a partner of this kind."
+                : "This person already has an open application. Find it in the lists below.",
+            "auth.forbidden": "Only the hub manager or an admin can add an applicant.",
+          }),
     };
   }
 }

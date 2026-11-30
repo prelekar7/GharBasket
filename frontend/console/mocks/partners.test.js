@@ -297,3 +297,59 @@ test("rates are admin only, one basis per kind, never in the past and never a fr
   });
   assert.equal(unknown.body.code, "hub_ops.hub_not_found");
 });
+
+test("a hub manager creates a rider or packer application for a person with no household", async () => {
+  const url = `${HUB}/partner-applications`;
+  const body = { kind: "rider", phone_e164: "+919820011041", display_name: "Ravi" };
+
+  assert.equal((await call("POST", url, { body })).body.code, "request.idempotency_key_required");
+  assert.equal((await call("POST", url, { body, key: "k0", role: "franchise_owner" })).status, 403);
+
+  const created = await call("POST", url, { body, key: "k1" });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.status, "applied");
+  assert.equal(created.body.kind, "rider");
+  assert.equal(created.body.scope_type, "hub");
+  assert.equal(created.body.display_name, "Ravi");
+  assert.equal(created.body.next_step, "documents");
+  assert.equal(created.body.applicant, undefined);
+  // the same key replays; the person then waits in the "missing documents" queue
+  assert.equal((await call("POST", url, { body, key: "k1" })).body.id, created.body.id);
+  const queue = await call("GET", `${url}?status=applied&kind=rider`);
+  assert.ok(queue.body.items.some((/** @type {{ id: string }} */ a) => a.id === created.body.id));
+
+  // one open application per person and kind; another kind is fine
+  const again = await call("POST", url, { body, key: "k2" });
+  assert.equal(again.status, 409);
+  assert.equal(again.body.code, "partners.already_applied");
+  assert.equal(again.body.application_id, created.body.id);
+  assert.equal(
+    (await call("POST", url, { body: { ...body, kind: "packer" }, key: "k3" })).status,
+    201,
+  );
+});
+
+test("creating an application for staff refuses the cases of M8 §3.1", async () => {
+  const url = `${HUB}/partner-applications`;
+  const ok = { kind: "packer", phone_e164: "+919820011042", display_name: "Sandeep" };
+  const post = (/** @type {object} */ body, key = crypto.randomUUID()) =>
+    call("POST", url, { body, key });
+
+  assert.equal((await post({ ...ok, kind: "kitchen" })).body.code, "partners.kind_invalid");
+  assert.equal((await post({ ...ok, kind: "captain" })).body.code, "partners.kind_invalid");
+  assert.equal(
+    (await post({ ...ok, phone_e164: "+919820099999" })).body.code,
+    "partners.user_not_found",
+  );
+  assert.equal(
+    (await post({ ...ok, display_name: "R" })).body.code,
+    "partners.display_name_invalid",
+  );
+  const bad = await post({ ...ok, phone_e164: "98200", extra: 1 });
+  assert.equal(bad.body.code, "request.invalid");
+  assert.ok(bad.body.errors.length >= 2);
+  // already a partner of that kind: Arjun Pawar is a rider
+  const partner = await post({ kind: "rider", phone_e164: "+919800001004", display_name: "Arjun" });
+  assert.equal(partner.status, 409);
+  assert.equal(partner.body.partner_id, PARTNER_ID.arjun);
+});
