@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { ApiError, request } from "@/lib/api.js";
 import { AUTOPAY } from "@/lib/features.js";
@@ -29,6 +29,29 @@ export function useKindness() {
   return useQuery({
     queryKey: ["kindness"],
     queryFn: () => /** @type {Promise<KindnessBalance>} */ (request("/v1/kindness/balance")),
+  });
+}
+
+/**
+ * One line of the Kindness history, signed (+ into the gullak). `kind` may be one the app doesn't
+ * know yet: show a generic label for it. `ref` says what earned the points; `expires_on` is the IST
+ * date an earned lot runs out.
+ * @typedef {{ id: string, kind: "points_earned" | "points_expired" | "points_donated", points: number,
+ *   ref: { type: string, id: string } | null, expires_on: string | null, at: string }} PointsEntry
+ */
+
+/** Kindness history, newest first, 20 at a time (GET /v1/kindness/entries?cursor=&limit=, M5 §3.6). */
+export function useKindnessEntries() {
+  return useInfiniteQuery({
+    queryKey: ["kindness", "entries"],
+    initialPageParam: /** @type {string | null} */ (null),
+    queryFn: ({ pageParam }) =>
+      /** @type {Promise<{ items: PointsEntry[], next_cursor: string | null }>} */ (
+        request(
+          `/v1/kindness/entries?${new URLSearchParams({ limit: "20", ...(pageParam ? { cursor: pageParam } : {}) })}`,
+        )
+      ),
+    getNextPageParam: (last) => last.next_cursor,
   });
 }
 
