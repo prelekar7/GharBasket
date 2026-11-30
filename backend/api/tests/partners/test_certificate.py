@@ -43,6 +43,17 @@ pytestmark = [pytest.mark.anyio, pytest.mark.services, pytest.mark.usefixtures("
 IST = ZoneInfo("Asia/Kolkata")
 NOW = datetime.now(UTC)
 HERE = NOW.astimezone(IST)
+
+
+@pytest.fixture(autouse=True)
+def read_the_clock() -> None:
+    """Each test reads the clock when it starts, not when the file is imported: a run that crosses
+    midnight IST (the 30 Nov CI run did) would otherwise expect last month's certificate."""
+    global NOW, HERE
+    NOW = datetime.now(UTC)  # pyright: ignore[reportConstantRedefinition]
+    HERE = NOW.astimezone(IST)  # pyright: ignore[reportConstantRedefinition]
+
+
 URL = "/v1/earnings/certificate"
 REFERENCE = re.compile(r"^GBIC(-[0-9A-HJKMNP-TV-Z]{4}){5}$")
 
