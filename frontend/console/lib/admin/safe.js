@@ -17,6 +17,14 @@ const MESSAGES = /** @type {Record<string, string>} */ ({
     "The boundary must be one closed shape of 4 to 500 corners inside India that does not cross itself.",
   "community.slug_taken": "That name is busy right now. Try again in a moment.",
   "community.society_not_found": "That society is no longer on the list. Reload the page.",
+  "community.captain_not_found": "That appointment is no longer on the list. Reload the page.",
+  "community.captain_exists": "This society already has a captain. Choose to replace her.",
+  "community.already_captain": "She is already the captain of another society. End that first.",
+  "community.captain_already_ended": "That appointment has already ended. Reload the page.",
+  "community.partner_not_eligible":
+    "Only an active captain partner of this society's hub can be appointed.",
+  "community.captain_not_resident":
+    "A captain lives in the society she serves, and her home is in another one.",
   "community.request_not_found": "That request is no longer on the list. Reload the page.",
   "community.request_closed": "Someone has already handled this request. Reload the page.",
   "identity.user_not_found": "No account has that number yet. They need to sign in once first.",
