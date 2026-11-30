@@ -1,6 +1,6 @@
 "use server";
 
-import { ApiProblem, apiGet, apiPost } from "@/lib/api.js";
+import { ApiProblem, apiGet, apiPatch, apiPost } from "@/lib/api.js";
 import { describeKitProblem } from "@/lib/kits.js";
 
 /**
@@ -54,6 +54,28 @@ export async function regenerateKit(productId) {
   try {
     const kit = await apiPost(`/v1/admin/kits/${encodeURIComponent(productId)}/regenerate`, {});
     return { ok: true, kit };
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/**
+ * Puts a kit on or takes it off the catalog. A kit is a product, so this is the product PATCH
+ * (PATCH /v1/admin/products/{id} with `{ active }`); `If-Match` carries the version the page read, so a kit
+ * someone else changed is refused (412). Then reads the kit again for its new version. A kit is bought
+ * once it is active and priced on a hub's price list (M2 §3.6).
+ * @param {string} productId @param {boolean} active @param {number} version
+ * @returns {Promise<{ ok: true, kit: AdminKit } | Refused>}
+ */
+export async function setKitActive(productId, active, version) {
+  const id = encodeURIComponent(productId);
+  try {
+    await apiPatch(
+      `/v1/admin/products/${id}`,
+      { active },
+      { headers: { "if-match": `"${version}"` } },
+    );
+    return { ok: true, kit: await apiGet(`/v1/admin/kits/${id}`) };
   } catch (error) {
     return refused(error);
   }

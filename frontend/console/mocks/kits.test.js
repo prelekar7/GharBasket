@@ -28,6 +28,27 @@ async function call(method, path, { role = "admin", body } = {}) {
   );
 }
 
+/** PATCH /v1/admin/products/{id} with the version as `If-Match`, the way the kit page activates a kit. */
+async function callPatch(
+  /** @type {string} */ id,
+  /** @type {unknown} */ body,
+  /** @type {string | undefined} */ ifMatch,
+  /** @type {string} */ role = "admin",
+) {
+  const headers = /** @type {Record<string, string>} */ ({ "x-gb-role": role });
+  if (ifMatch) headers["if-match"] = ifMatch;
+  return /** @type {Response} */ (
+    await getResponse(
+      [...kitsHandlers, ...catalogHandlers],
+      new Request(`http://mock.gharbasket.local/v1/admin/products/${id}`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify(body),
+      }),
+    )
+  );
+}
+
 const recipeId = (/** @type {string} */ slug) =>
   /** @type {{ id: string }} */ (recipeStore().recipes.find((r) => r.slug === slug)).id;
 const VEGETABLES = mockUuid("b0c0", 2);
@@ -108,6 +129,46 @@ describe("kit mocks (M2 §3.6)", () => {
       404,
       "catalog.kit_not_found",
     ]);
+  });
+
+  test("a kit is activated and deactivated with the product PATCH and If-Match", async () => {
+    const kit = await (await call("POST", "admin/kits", { body: body("palak-paneer", 4) })).json();
+    assert.equal(kit.active, false);
+
+    const patch = (/** @type {unknown} */ version, /** @type {boolean} */ active) =>
+      callPatch(kit.product_id, { active }, version === null ? undefined : `"${version}"`);
+
+    const on = await patch(kit.version, true);
+    assert.equal(on.status, 200);
+    assert.equal(on.headers.get("etag"), `"${kit.version + 1}"`);
+    const active = await (await call("GET", `admin/kits/${kit.product_id}`)).json();
+    assert.equal(active.active, true);
+    assert.equal(active.version, kit.version + 1);
+
+    // The version the page read before is stale now; nothing changed.
+    const stale = await patch(kit.version, false);
+    assert.equal(stale.status, 412);
+    assert.equal((await stale.json()).code, "catalog.version_conflict");
+
+    const off = await patch(active.version, false);
+    assert.equal(off.status, 200);
+    const back = await (await call("GET", `admin/kits/${kit.product_id}`)).json();
+    assert.equal(back.active, false);
+    assert.equal(back.version, active.version + 1);
+    assert.deepEqual(back.lines, kit.lines);
+  });
+
+  test("only an admin activates a kit", async () => {
+    const kit = await (await call("POST", "admin/kits", { body: body("palak-paneer", 5) })).json();
+    const refused = await callPatch(
+      kit.product_id,
+      { active: true },
+      `"${kit.version}"`,
+      "hub_manager",
+    );
+    assert.equal(refused.status, 403);
+    const read = await (await call("GET", `admin/kits/${kit.product_id}`)).json();
+    assert.equal(read.active, false);
   });
 
   test("regenerate follows the recipe once it changed, and is a no-op otherwise", async () => {

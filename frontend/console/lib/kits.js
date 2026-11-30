@@ -33,6 +33,8 @@ const MESSAGES = {
   "catalog.slug_taken": "Another product already has this kit's name. Change the recipe's slug.",
   "catalog.category_unknown": "That category no longer exists. Pick another.",
   "catalog.kit_not_found": "This kit no longer exists. Go back to the kits.",
+  "catalog.product_not_found": "This kit no longer exists. Go back to the kits.",
+  "catalog.version_conflict": "Someone else changed this kit. Reload the page and try again.",
   "request.idempotency_mismatch":
     "This save was already sent with other values. Press Create again.",
 };
