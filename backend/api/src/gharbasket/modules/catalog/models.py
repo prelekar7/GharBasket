@@ -1,8 +1,8 @@
 """Tables of M2 Catalog & Pricing. Every table sets `__table_args__ = {"schema": SCHEMA}`.
 
 Categories, products, the search terms that make one product findable by every spelling, hub
-price lists (spec §3.1), recipes with their ingredients and the festival calendar (§3.2), and
-kitchens' tiffin menus (§4; booked through M4 §3.5).
+price lists (spec §3.1), recipes with their ingredients and the festival calendar (§3.2),
+kitchens' tiffin menus (§4; booked through M4 §3.5) and kits made from recipes (§3.6).
 """
 
 import uuid
@@ -286,6 +286,51 @@ class RecipeIngredient(Base):
     qty_per_serving: Mapped[Decimal] = mapped_column(Numeric(8, 2))
     unit: Mapped[str] = mapped_column(String(8))
     optional: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class Kit(Base):
+    """A cut-vegetable kit (§3.6): the product of kind `kit` made from a recipe for some servings.
+    Its lines are worked out from the recipe; `recipe_version` is the version they came from."""
+
+    __tablename__ = "kits"
+    __table_args__ = (
+        UniqueConstraint("recipe_id", "servings"),
+        CheckConstraint("servings BETWEEN 1 AND 12", name="servings"),
+        {"schema": SCHEMA},
+    )
+
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{SCHEMA}.products.id", ondelete="CASCADE"), primary_key=True
+    )
+    recipe_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{SCHEMA}.recipes.id", ondelete="RESTRICT")
+    )
+    servings: Mapped[int] = mapped_column(Integer)
+    recipe_version: Mapped[int] = mapped_column(Integer)
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    generated_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+
+
+class KitLine(Base):
+    """One ingredient of one pack of a kit, in the recipe's ingredient unit (§3.6)."""
+
+    __tablename__ = "kit_lines"
+    __table_args__ = (
+        CheckConstraint("qty > 0", name="qty"),
+        CheckConstraint(_one_of("unit", INGREDIENT_UNITS), name="unit"),
+        {"schema": SCHEMA},
+    )
+
+    kit_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{SCHEMA}.kits.product_id", ondelete="CASCADE"), primary_key=True
+    )
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{SCHEMA}.products.id", ondelete="RESTRICT"), primary_key=True, index=True
+    )
+    qty: Mapped[Decimal] = mapped_column(Numeric(10, 3))
+    unit: Mapped[str] = mapped_column(String(8))
 
 
 class Festival(Base):

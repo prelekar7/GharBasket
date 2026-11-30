@@ -243,6 +243,12 @@ async def update(
         product.nutrition = body.nutrition.model_dump() if body.nutrition else None
     if body.synonyms is not None:
         terms = [s.model_dump() for s in body.synonyms]
+    if body.active is True and not product.active and product.kind == "kit":
+        raise ProblemError(
+            409,
+            "catalog.kit_not_sellable",
+            "Kits cannot be sold until hubs can assemble them (M2 §3.6).",
+        )
     if body.active is False and product.active:
         await _ensure_unused(session, product)
     if body.active is not None:

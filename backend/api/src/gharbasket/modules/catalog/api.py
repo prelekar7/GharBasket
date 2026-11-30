@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gharbasket.modules.catalog.models import (
     Category,
+    KitLine,
     Product,
     Recipe,
     RecipeIngredient,
@@ -24,6 +25,7 @@ from gharbasket.modules.catalog.substitutes import substitutes
 from gharbasket.platform.errors import ProblemError
 
 __all__ = [
+    "KitLineRef",
     "LineProduct",
     "PlanCatalog",
     "PlanIngredient",
@@ -34,6 +36,7 @@ __all__ = [
     "TiffinMenuRef",
     "festivals_between",
     "find_products",
+    "kit_lines",
     "latest_prices_on",
     "line_grams",
     "line_products",
@@ -145,6 +148,33 @@ async def stock_products(
         )
         for p, order, category in rows.all()
     }
+
+
+@dataclass(frozen=True)
+class KitLineRef:
+    """One ingredient of one pack of a kit (M2 §3.6), in the recipe's unit (g, ml, piece, bunch)."""
+
+    product_id: uuid.UUID
+    qty: Decimal
+    unit: str
+
+
+async def kit_lines(
+    session: AsyncSession, product_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[KitLineRef]]:
+    """The lines of the kits among these products, by kit id; other products are left out. M6
+    expands a kit's packs into these ingredients when it assembles kits (§3.6, next step)."""
+    found: dict[uuid.UUID, list[KitLineRef]] = defaultdict(list)
+    if not product_ids:
+        return found
+    rows = await session.execute(
+        select(KitLine)
+        .where(KitLine.kit_id.in_(product_ids))
+        .order_by(KitLine.kit_id, KitLine.product_id)
+    )
+    for line in rows.scalars():
+        found[line.kit_id].append(KitLineRef(line.product_id, line.qty, line.unit))
+    return dict(found)
 
 
 @dataclass(frozen=True)
