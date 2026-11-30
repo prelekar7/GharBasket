@@ -22,6 +22,8 @@ import {
   useSociety,
   useSocietyUnlock,
 } from "@/features/community/queries.js";
+import { ReferralsSection } from "@/features/community/ReferralsSection.jsx";
+import { useReferrals } from "@/features/community/referrals.js";
 import { ShareSheet } from "@/features/community/ShareSheet.jsx";
 import { UnlockCelebration } from "@/features/community/UnlockCelebration.jsx";
 import { shortDate, weekdayName } from "@/features/subscriptions/format.js";
@@ -46,6 +48,7 @@ function Society() {
   const unlockQuery = useSocietyUnlock(s?.id);
   const deliveryQuery = useDeliveryDays(s?.id);
   const impact = useImpact(s?.status === "live" ? s.id : undefined);
+  const referrals = useReferrals().data;
   const [sharing, setSharing] = useState(false);
   const [seen, setSeen] = useState(() => {
     try {
@@ -62,7 +65,7 @@ function Society() {
   const delivery = deliveryQuery.data ?? [];
   const days = deliveryText(delivery, lang);
   const firstDate = nextDeliveryDate(delivery);
-  const link = inviteLink(s.slug);
+  const link = inviteLink(s.slug, referrals?.code);
   // The API has no `unlocked_at`: celebrate once, on the visit after this phone saw it unlocking.
   const justUnlocked = live && !seen && !!unlock && sawUnlocking(s.id);
 
@@ -220,6 +223,7 @@ function Society() {
           <p className="text-sm leading-[22px] text-fg-secondary">{t("society.planBody")}</p>
         </section>
       )}
+      <ReferralsSection lang={lang} onInvite={() => setSharing(true)} />
       <ShareSheet open={sharing} onClose={() => setSharing(false)} society={s} unlock={unlock} />
     </div>
   );

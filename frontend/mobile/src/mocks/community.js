@@ -1,7 +1,7 @@
 // M9 community mocks (docs/modules/M9-community.md §3.1): societies, unlock counts, delivery days
-// and society requests in the real shapes, plus impact (§3.7). Referrals are still our proposal. Ids are the UUIDs of the dev database's seeded societies.
+// and society requests in the real shapes, plus impact (§3.7). Referrals follow §3.3. Ids are the UUIDs of the dev database's seeded societies.
 import { HttpResponse, http } from "msw";
-import { caller } from "./handlers.js";
+import { caller, isNewUser } from "./handlers.js";
 import { myImpact } from "./kindness.js";
 
 /** @typedef {"prospect" | "unlocking" | "live" | "paused"} SocietyStatus */
@@ -129,7 +129,112 @@ const noSociety = () => problem(404, "community.society_not_found", "Society not
 const REQUESTS_KEY = "gb-mock-society-requests";
 const REQUESTS_PER_DAY = 5;
 
+/** M9 §3.3 referrals: the caller's own code, and the one code they claimed (mock only, kept per phone). */
+const REFERRALS_KEY = "gb-mock-referrals";
+export const MY_CODE = "K7Q2XD";
+/** Codes the mock knows: another household's (works), one whose owner is in the caller's household (self), and one past its window (closed). */
+const CODES = { M4N8PQ: "ok", H0M3AA: "self", OLD14D: "closed" };
+const REFEREE_POINTS = 250;
+
+/** @returns {Record<string, { key: string, code: string, id: string, joined_on: string }>} */
+const claims = () => JSON.parse(localStorage.getItem(REFERRALS_KEY) ?? "{}");
+
+/** Which phone is asking; a signed-out call is 401 like every /v1 route. */
+const asker = (/** @type {Request} */ r) => caller(r);
+
 export const communityHandlers = [
+  // GET /v1/referrals (M9 §3.3): my code, the link of my society with `?ref=`, rewards, the
+  // neighbours who joined (none in the mock, which has no second user) and whether I was referred.
+  http.get("*/v1/referrals", ({ request }) => {
+    const phone = asker(request);
+    if (!phone) return problem(401, "auth.invalid_token", "Your session has expired.");
+    const society = SOCIETIES[0];
+    const link = !isNewUser(phone)
+      ? `https://gharbasket.co.in/s/${society.slug}?ref=${MY_CODE}`
+      : null;
+    const mine = claims()[phone];
+    const hi = (request.headers.get("accept-language") ?? "").startsWith("hi");
+    return HttpResponse.json(
+      {
+        code: MY_CODE,
+        link,
+        share_text: hi
+          ? `GharBasket से हफ़्ते का खाना प्लान करें। मेरा कोड ${MY_CODE}: ${link ?? ""}`
+          : `Plan your week’s food with GharBasket. Use my code ${MY_CODE}: ${link ?? ""}`,
+        rewards: { referrer_points: 250, referee_points: REFEREE_POINTS, monthly_cap: 10 },
+        summary: { joined: 3, converted: 2, points_earned: 500 },
+        referred_by: mine ? { status: "joined", points: null } : null,
+        items: [
+          {
+            id: "0199a000-0000-7000-8000-00000000f003",
+            status: "joined",
+            joined_on: "2026-11-24",
+            converted_on: null,
+            points: null,
+          },
+          {
+            id: "0199a000-0000-7000-8000-00000000f002",
+            status: "converted",
+            joined_on: "2026-11-10",
+            converted_on: "2026-11-16",
+            points: 250,
+          },
+          {
+            id: "0199a000-0000-7000-8000-00000000f001",
+            status: "converted",
+            joined_on: "2026-10-30",
+            converted_on: "2026-11-04",
+            points: 250,
+          },
+        ],
+      },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }),
+
+  // POST /v1/referrals { code } (Idempotency-Key required): the neighbour's claim. Refusals in the
+  // spec's order: household_required 422, unknown 404, self 422, already_referred 409, window 409.
+  http.post("*/v1/referrals", async ({ request }) => {
+    const phone = asker(request);
+    if (!phone) return problem(401, "auth.invalid_token", "Your session has expired.");
+    const key = request.headers.get("idempotency-key");
+    if (!key)
+      return problem(400, "request.idempotency_key_required", "Idempotency-Key header is required");
+    const body = /** @type {any} */ (await request.json().catch(() => null));
+    const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
+    if (!code || code.length > 16 || Object.keys(body).some((k) => k !== "code"))
+      return problem(422, "request.invalid", "Unprocessable Content", {
+        errors: [{ loc: ["body", "code"], message: "Invalid code", type: "value_error" }],
+      });
+    const saved = claims();
+    if (saved[phone]?.key === key && saved[phone].code === code)
+      return HttpResponse.json(
+        {
+          id: saved[phone].id,
+          status: "joined",
+          referee_points: REFEREE_POINTS,
+          converts_on: "first_delivered_box",
+        },
+        { status: 201 },
+      );
+    if (isNewUser(phone))
+      return problem(422, "community.household_required", "Set up your home first");
+    const kind = code === MY_CODE ? "self" : /** @type {Record<string, string>} */ (CODES)[code];
+    if (!kind) return problem(404, "community.referral_code_unknown", "No one has this code");
+    if (kind === "self") return problem(422, "community.referral_self", "That is your own code");
+    if (saved[phone])
+      return problem(409, "community.already_referred", "You already claimed a code");
+    if (kind === "closed")
+      return problem(409, "community.referral_window_closed", "The 14 days have passed");
+    const id = crypto.randomUUID();
+    saved[phone] = { key, code, id, joined_on: new Date().toISOString().slice(0, 10) };
+    localStorage.setItem(REFERRALS_KEY, JSON.stringify(saved));
+    return HttpResponse.json(
+      { id, status: "joined", referee_points: REFEREE_POINTS, converts_on: "first_delivered_box" },
+      { status: 201 },
+    );
+  }),
+
   // GET /v1/impact?scope=me|society (M9 §3.7). Society numbers are k-anonymous: null until at
   // least 5 households of the society have contributed. The mock does not check residency (403).
   http.get("*/v1/impact", ({ request }) => {
