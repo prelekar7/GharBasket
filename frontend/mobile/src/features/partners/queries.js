@@ -272,3 +272,74 @@ export function useCompleteTraining() {
     },
   });
 }
+
+/**
+ * The caller's partner record (GET /v1/partners/me, M8 §3.3), for the Take a break bar.
+ * @typedef {{ id: string, kind: PartnerKind, status: "active" | "paused" | "suspended" | "left", display_name: string }} PartnerRecord
+ */
+
+/** @param {"kitchen" | "rider" | "packer"} kind */
+export function useMyPartner(kind) {
+  return useQuery({
+    queryKey: ["partners", "me"],
+    queryFn: async () =>
+      /** @type {{ items: PartnerRecord[] }} */ (await request("/v1/partners/me")).items,
+    select: (items) => items.find((p) => p.kind === kind) ?? null,
+  });
+}
+
+/**
+ * Take a break and come back (POST /v1/partners/{id}/pause and /resume, M8 §3.3; kitchens, riders
+ * and packers; no body). Pausing or resuming twice answers 200 and changes nothing, so a retry with
+ * the same key is safe; a refusal (suspended) gets a new key with the next try.
+ */
+export function usePartnerBreak() {
+  const client = useQueryClient();
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
+  return useMutation({
+    mutationFn: (/** @type {{ id: string, action: "pause" | "resume" }} */ v) => {
+      const k = `${v.id}:${v.action}`;
+      keys.current[k] ??= crypto.randomUUID();
+      return /** @type {Promise<PartnerRecord>} */ (
+        request(`/v1/partners/${v.id}/${v.action}`, {
+          method: "POST",
+          headers: { "idempotency-key": keys.current[k] },
+        })
+      );
+    },
+    onSuccess: (partner, v) => {
+      delete keys.current[`${v.id}:${v.action}`];
+      client.setQueryData(["partners", "me"], (/** @type {PartnerRecord[] | undefined} */ items) =>
+        items?.map((p) => (p.id === partner.id ? { ...p, status: partner.status } : p)),
+      );
+      client.invalidateQueries({ queryKey: ["kitchen", "me"] });
+    },
+    onError: (e, v) => {
+      if (e instanceof ApiError && e.status < 500) delete keys.current[`${v.id}:${v.action}`];
+    },
+  });
+}
+
+/** Withdraw your open application (POST /v1/partner-applications/{id}/withdraw, M8 §3.1: while applied, kyc_pending or training). */
+export function useWithdrawApplication() {
+  const client = useQueryClient();
+  const keys = useRef(/** @type {Record<string, string>} */ ({}));
+  return useMutation({
+    mutationFn: (/** @type {string} */ id) => {
+      keys.current[id] ??= crypto.randomUUID();
+      return /** @type {Promise<Application>} */ (
+        request(`/v1/partner-applications/${id}/withdraw`, {
+          method: "POST",
+          headers: { "idempotency-key": keys.current[id] },
+        })
+      );
+    },
+    onSuccess: (app, id) => {
+      delete keys.current[id];
+      client.setQueryData(["partner-application"], app);
+    },
+    onError: (e, id) => {
+      if (e instanceof ApiError && e.status < 500) delete keys.current[id];
+    },
+  });
+}

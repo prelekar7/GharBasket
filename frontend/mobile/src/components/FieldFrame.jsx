@@ -2,6 +2,7 @@ import { IconButton, TabBar } from "@gharbasket/ui";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { BREAK_KIND, BreakBanner, BreakButton } from "@/features/partners/PartnerBreak.jsx";
 import { uiRole, useSession } from "@/lib/session.js";
 import { useToastAboveTabs } from "@/lib/toastOffset.js";
 import { RoleFrame } from "./RoleFrame.jsx";
@@ -28,10 +29,13 @@ export function FieldFrame({ userRole, tabs }) {
   const base = uiRole(userRole); // the URL segment and the role colour key
   const segment = pathname.split("/")[2] ?? "";
   const current = tabs.some((tab) => tab.value === segment) ? segment : "";
+  const breakKind = BREAK_KIND[userRole];
   return (
     <RoleFrame userRole={userRole} thick>
       <main className="flex flex-1 flex-col gap-3 px-4 pt-3 pb-28">
+        {breakKind && <BreakBanner kind={breakKind} />}
         <Outlet />
+        {breakKind && current === "" && <BreakButton kind={breakKind} />}
       </main>
       <div ref={tabBarRef} className="fixed inset-x-0 bottom-0">
         <TabBar

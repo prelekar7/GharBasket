@@ -1,5 +1,6 @@
 import {
   Button,
+  Dialog,
   IconButton,
   OrderTimeline,
   RadioCards,
@@ -18,7 +19,7 @@ import {
   isValidName,
   NAME_MAX,
 } from "@/features/partners/displayName.js";
-import { useApply, useMyApplication } from "@/features/partners/queries.js";
+import { useApply, useMyApplication, useWithdrawApplication } from "@/features/partners/queries.js";
 import { shortDate } from "@/features/subscriptions/format.js";
 import { useSession } from "@/lib/session.js";
 
@@ -36,6 +37,8 @@ export const Route = createFileRoute("/_auth/_customer/partner")({
   component: Partner,
 });
 
+/** Where an applicant may still withdraw (M8 §3.1). */
+const WITHDRAWABLE = ["applied", "kyc_pending", "training"];
 const STEPS = ["apply", "kyc", "training", "verified"];
 /** Which step an application is on (M8 §3.1); rejected shows as a problem at KYC. */
 const STEP_OF = /** @type {Record<string, number>} */ ({
@@ -55,6 +58,8 @@ function Partner() {
   const [kind, setKind] = useState(/** @type {PartnerKind} */ (role ?? "captain"));
   const application = useMyApplication();
   const apply = useApply();
+  const withdraw = useWithdrawApplication();
+  const [withdrawing, setWithdrawing] = useState(false);
   // The name customers see; starts from the profile name, which a new user may not have set.
   const profileName = useSession((s) => s.user?.name);
   const [name, setName] = useState(/** @type {string | null} */ (null));
@@ -179,6 +184,29 @@ function Partner() {
           <Button variant="primary" size="lg" block onPress={() => navigate({ to: "/training" })}>
             {t("partner.trainingCta")}
           </Button>
+        </div>
+      )}
+      {app && WITHDRAWABLE.includes(app.status) && (
+        <div className={app.next_step ? "" : "mt-auto"}>
+          <Button variant="quiet" block onPress={() => setWithdrawing(true)}>
+            {t("partner.withdraw")}
+          </Button>
+          <Dialog
+            isOpen={withdrawing}
+            onOpenChange={setWithdrawing}
+            tone="danger"
+            title={t("partner.withdrawTitle", { role: t(`partner.roles.${app.kind}.title`) })}
+            confirmLabel={t("partner.withdrawConfirm")}
+            cancelLabel={t("partner.withdrawCancel")}
+            onConfirm={() =>
+              withdraw.mutate(app.id, {
+                onSuccess: () => toast(t("partner.withdrawn")),
+                onError: () => toast(t("partner.withdrawFailed")),
+              })
+            }
+          >
+            <p>{t("partner.withdrawBody")}</p>
+          </Dialog>
         </div>
       )}
       {!app && (

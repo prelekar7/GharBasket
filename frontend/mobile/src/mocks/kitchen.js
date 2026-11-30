@@ -7,6 +7,7 @@
 import { HttpResponse, http } from "msw";
 import { caller } from "./handlers.js";
 import { HUB_ID, SOCIETY_ID as SEED_SOCIETY_ID } from "./packer.js";
+import { breakStatus } from "./partnerBreak.js";
 
 const KEY = "gb-mock-kitchen-v2";
 const MAX_PORTIONS = 100;
@@ -268,7 +269,7 @@ export const kitchenHandlers = [
           hub_id: HUB_ID,
           display_name: PARTNER.name,
           photo_url: null,
-          status: "active",
+          status: breakStatus("kitchen"),
           rating: { average: 4.7, count: 23 },
           verified_at: "2026-09-01T04:00:00Z",
           suspension: null,
