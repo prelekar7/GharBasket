@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ApiProblem, apiPost } from "@/lib/api.js";
+import { ApiProblem, apiPatch, apiPost, apiPut } from "@/lib/api.js";
 import { fieldMessages } from "@/lib/problem-fields.js";
 
 /** @typedef {{ ok: true } | { ok: false, message: string, fields?: Record<string, string> }} Result */
@@ -19,6 +19,15 @@ function failed(e) {
       message: "Check the dates: a drive can’t start in the past or end before it starts.",
       fields: { ends_on: "Pick a date on or after the start (and not in the past)" },
     };
+  if (e.status === 412 || e.status === 428)
+    return {
+      ok: false,
+      message: "Someone changed this while you were editing. Close this and open it again.",
+    };
+  if (e.code === "community.drive_not_found" || e.code === "community.ngo_not_found")
+    return { ok: false, message: "That is gone or not yours. The page is up to date now." };
+  if (e.code === "community.ngo_does_not_accept")
+    return { ok: false, message: "That NGO does not take items, so it can’t receive this drive." };
   if (e.status === 422)
     return {
       ok: false,
@@ -101,6 +110,51 @@ export async function addNgo(ngo, hubId, idempotencyKey) {
       },
       { idempotencyKey },
     );
+  } catch (e) {
+    return failed(e);
+  }
+  revalidatePath("/drives");
+  return { ok: true };
+}
+
+/** The `If-Match` the API wants for a change: the version the page read, quoted. @param {number} version */
+const ifMatch = (version) => ({ headers: { "if-match": `"${version}"` } });
+
+/**
+ * Changes a point rate (PUT /v1/admin/point-rates/{code}, admin, audit-logged). It applies to donations verified from now on.
+ * @param {string} code
+ * @param {{ points: number, max_qty: number, label: Record<string, string> }} rate
+ * @returns {Promise<Result>}
+ */
+export async function saveRate(code, rate) {
+  try {
+    await apiPut(`/v1/admin/point-rates/${encodeURIComponent(code)}`, rate);
+  } catch (e) {
+    const res = failed(e);
+    // The API names a label's field by its language; the form calls them label_en, label_hi, label_mr.
+    if (!res.ok && res.fields)
+      res.fields = Object.fromEntries(
+        Object.entries(res.fields).map(([k, v]) => [
+          ["en", "hi", "mr"].includes(k) ? `label_${k}` : k,
+          v,
+        ]),
+      );
+    return res;
+  }
+  revalidatePath("/drives");
+  return { ok: true };
+}
+
+/**
+ * Changes an NGO (PATCH /v1/admin/ngos/{id}, admin, If-Match).
+ * @param {string} id
+ * @param {number} version the one the page read
+ * @param {Record<string, unknown>} patch only the fields that changed
+ * @returns {Promise<Result>}
+ */
+export async function saveNgo(id, version, patch) {
+  try {
+    await apiPatch(`/v1/admin/ngos/${encodeURIComponent(id)}`, patch, ifMatch(version));
   } catch (e) {
     return failed(e);
   }

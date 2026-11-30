@@ -4,10 +4,11 @@
 // problem codes are the spec's. Seeded story: Tue 6 Oct 2026, Kharghar hub, the Diwali drive (2x) running,
 // Arjun back from the return leg with two donations.
 //
-// Not in the spec (kept here, listed as backend asks): `version` on a drive or NGO for If-Match (the PATCH
-// endpoints are not mocked because no page edits yet).
+// `version` on a drive or NGO is the ETag of their PATCH (M9 §3.4 and §3.5 as built): If-Match is required (428) and checked
+// (412 request.version_mismatch), and a PATCH that changes something bumps it.
 import { HttpResponse, http } from "msw";
 import { countProblem, donationPoints } from "../lib/kindness.js";
+import { checkIfMatch } from "./hubops.js";
 import { HUBS, KHARGHAR_HUB_ID, visibleHubs } from "./hubs.js";
 import { NGO_ID, SOCIETY_ID } from "./ids.js";
 import { fieldError, idempotent, mockStore, mockUuid, problem, roleOf } from "./util.js";
@@ -23,10 +24,11 @@ export const NOW = "2026-10-06T11:10:00+05:30";
  * @typedef {{ id: string, code: string, name: string, description: string | null, scope: "platform" | "hub" | "society",
  *   hub_id: string | null, society_id: string | null, codes: string[], multiplier: number, starts_on: string,
  *   ends_on: string, cancelled: boolean, ngo: NgoCard | null, goal_items: number | null,
- *   progress: { pledged: number, verified: number } }} Drive
+ *   progress: { pledged: number, verified: number }, version: number }} Drive
  * @typedef {{ id: string, name: string, kind: "food_bank" | "shelter" | "school" | "other", hub_ids: string[],
  *   accepts: ("items" | "food" | "meals")[], registration_ref: string | null, verified: boolean,
- *   status: "active" | "paused", note: string | null, coordinator: { name: string, phone_e164: string } | null }} Ngo
+ *   status: "active" | "paused", note: string | null, coordinator: { name: string, phone_e164: string } | null,
+ *   version: number }} Ngo
  * @typedef {{ code: string, unit: "kg" | "each", qty: number, counted: number | null, points: number | null }} DonationItem
  * @typedef {{ id: string, status: "scheduled" | "picked_up" | "verified" | "rejected" | "handed_over" | "cancelled",
  *   items: DonationItem[], photos: number, drive: { id: string, name: string, multiplier: number } | null,
@@ -46,6 +48,19 @@ const RATES = [
   { code: "toys", label: "Toys", unit: "each", points: 15, max_qty: 10 },
 ];
 const ALL_CODES = RATES.map((r) => r.code);
+
+/** The label of a rate in the app languages, as the API stores it (the GET answers the request's language only). */
+const LABELS = /** @type {Record<string, Record<string, string>>} */ ({
+  clothes: { hi: "कपड़े", mr: "कपडे" },
+  utensils: { hi: "बर्तन", mr: "भांडी" },
+  school_bag: { hi: "स्कूल बैग", mr: "शाळेच्या बॅग" },
+  books: { hi: "किताबें", mr: "पुस्तके" },
+  toys: { hi: "खिलौने", mr: "खेळणी" },
+});
+const labelOf = (/** @type {Request} */ request, /** @type {PointRate} */ r) => {
+  const lang = (request.headers.get("accept-language") ?? "en").slice(0, 2);
+  return { ...r, label: LABELS[r.code]?.[lang] ?? r.label };
+};
 
 /** A small grey square that stands in for a donation photo behind its 5-minute link. */
 const PHOTO = `data:image/svg+xml,${encodeURIComponent(
@@ -77,6 +92,7 @@ const seedDrives = () => [
     ngo: NGO1,
     goal_items: 200,
     progress: { pledged: 40, verified: 31 },
+    version: 1,
   },
   {
     id: mockUuid("b900", 2),
@@ -94,6 +110,7 @@ const seedDrives = () => [
     ngo: null,
     goal_items: null,
     progress: { pledged: 64, verified: 58 },
+    version: 1,
   },
 ];
 
@@ -110,6 +127,7 @@ const seedNgos = () => [
     status: "active",
     note: "Name to be confirmed",
     coordinator: { name: "Asha Fernandes", phone_e164: "+919820000011" },
+    version: 1,
   },
   {
     id: NGO_ID.second,
@@ -122,6 +140,7 @@ const seedNgos = () => [
     status: "active",
     note: "Being identified",
     coordinator: null,
+    version: 1,
   },
 ];
 
@@ -248,9 +267,34 @@ export const communityHandlers = [
   // GET /v1/point-rates (any signed-in user)
   http.get("*/v1/point-rates", ({ request }) =>
     roleOf(request)
-      ? HttpResponse.json({ items: RATES })
+      ? HttpResponse.json({ items: RATES.map((r) => labelOf(request, r)) })
       : problem(401, "auth.unauthenticated", "Sign in again"),
   ),
+
+  // PUT /v1/admin/point-rates/{code} (admin): { points 1..1000, max_qty, label: { en, hi, mr } }; applies to donations
+  // verified from now on. max_qty is whole pieces, or kilograms in halves. 404 community.item_code_unknown.
+  http.put("*/v1/admin/point-rates/:code", async ({ request, params }) => {
+    const denied = need(request, ["admin"]);
+    if (denied) return denied;
+    const rate = RATES.find((r) => r.code === params.code);
+    if (!rate) return problem(404, "community.item_code_unknown", "No such item category");
+    const body = /** @type {any} */ (await request.json().catch(() => null));
+    const errors = [];
+    if (!Number.isInteger(body?.points) || body.points < 1 || body.points > 1000)
+      errors.push(fieldError("points", "1 to 1000", "value_error"));
+    const qty = Number(body?.max_qty);
+    if (!(qty > 0 && qty <= 100 && Number.isInteger(qty * (rate.unit === "kg" ? 2 : 1))))
+      errors.push(
+        fieldError("max_qty", "Whole pieces, or kg in 0.5 steps, up to 100", "value_error"),
+      );
+    for (const lang of ["en", "hi", "mr"])
+      if (!String(body?.label?.[lang] ?? "").trim())
+        errors.push(fieldError(lang, "Give the name in every language", "missing"));
+    if (errors.length) return problem(422, "request.invalid", "Check the form", { errors });
+    Object.assign(rate, { points: body.points, max_qty: qty, label: String(body.label.en).trim() });
+    LABELS[rate.code] = { hi: body.label.hi.trim(), mr: body.label.mr.trim() };
+    return HttpResponse.json(labelOf(request, rate));
+  }),
 
   // GET /v1/drives?state= : default running and upcoming; staff may ask for any state
   http.get("*/v1/drives", ({ request }) => {
@@ -318,6 +362,7 @@ export const communityHandlers = [
         ngo: ngo ? { id: ngo.id, name: ngo.name } : null,
         goal_items: body.goal_items ?? null,
         progress: { pledged: 0, verified: 0 },
+        version: 1,
       };
       s.drives.unshift(drive);
       return HttpResponse.json(driveOut(drive), { status: 201 });
@@ -363,10 +408,50 @@ export const communityHandlers = [
         status: "active",
         note: body.note ?? null,
         coordinator: null,
+        version: 1,
       };
       s.ngos.push(ngo);
       return HttpResponse.json(ngo, { status: 201 });
     });
+  }),
+
+  // PATCH /v1/admin/ngos/{id} (admin, If-Match = version): any of name, kind, hub_ids, accepts, registration_ref, verified,
+  // status, note. A change bumps the version; a PATCH that changes nothing keeps it.
+  http.patch("*/v1/admin/ngos/:id", async ({ request, params }) => {
+    const denied = need(request, ["admin"]);
+    if (denied) return denied;
+    const ngo = communityStore().ngos.find((n) => n.id === params.id);
+    if (!ngo) return problem(404, "community.ngo_not_found", "No such NGO");
+    const stale = checkIfMatch(request, ngo.version);
+    if (stale) return stale;
+    const body = /** @type {Record<string, any> | null} */ (await request.json().catch(() => null));
+    const errors = [];
+    if (body?.name !== undefined && !String(body.name ?? "").trim())
+      errors.push(fieldError("name", "Give the NGO a name", "string_too_short"));
+    if (body?.kind !== undefined && !NGO_KINDS.includes(body.kind))
+      errors.push(fieldError("kind", "Pick what kind of NGO it is"));
+    if (body?.status !== undefined && !["active", "paused"].includes(body.status))
+      errors.push(fieldError("status", "active or paused"));
+    if (body?.accepts !== undefined && !(Array.isArray(body.accepts) && body.accepts.length > 0))
+      errors.push(fieldError("accepts", "Pick at least one"));
+    if (errors.length) return problem(422, "request.invalid", "Check the form", { errors });
+    const next = { ...ngo };
+    for (const key of [
+      "name",
+      "kind",
+      "hub_ids",
+      "accepts",
+      "registration_ref",
+      "verified",
+      "status",
+      "note",
+    ])
+      if (body && key in body && body[key] !== null) Object.assign(next, { [key]: body[key] });
+    if (body && "registration_ref" in body) next.registration_ref = body.registration_ref;
+    if (body && "note" in body) next.note = body.note;
+    if (JSON.stringify(next) !== JSON.stringify(ngo))
+      Object.assign(ngo, next, { version: ngo.version + 1 });
+    return HttpResponse.json(ngo, { headers: { etag: `"${ngo.version}"` } });
   }),
 
   // GET /v1/admin/donations?hub_id=&status=picked_up : oldest first, with the donor's place and 5-minute photo links

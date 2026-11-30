@@ -10,10 +10,10 @@ let keys = 0;
 
 /**
  * @param {string} method @param {string} path
- * @param {{ role?: string | null, body?: unknown, key?: string }} [options]
+ * @param {{ role?: string | null, body?: unknown, key?: string, headers?: Record<string, string> }} [options]
  */
-async function call(method, path, { role = "hub_manager", body, key } = {}) {
-  const headers = /** @type {Record<string, string>} */ ({});
+async function call(method, path, { role = "hub_manager", body, key, headers: extra = {} } = {}) {
+  const headers = /** @type {Record<string, string>} */ ({ ...extra });
   if (role) headers["x-gb-role"] = role;
   if (method === "POST") headers["idempotency-key"] = key ?? `test-key-${++keys}`;
   return /** @type {Response} */ (
@@ -231,5 +231,56 @@ describe("donations", () => {
     });
     assert.equal(res.status, 404);
     assert.equal((await res.json()).code, "community.donation_not_found");
+  });
+});
+
+describe("changing point rates, NGOs and drives", () => {
+  const ADMIN = { role: "admin" };
+  const label = { en: "Clothes", hi: "कपड़े", mr: "कपडे" };
+
+  test("a point rate is changed by an admin only, in three languages, and the GET follows the request's language", async () => {
+    const put = (/** @type {object} */ body, role = "admin") =>
+      call("PUT", "admin/point-rates/clothes", { role, body });
+    const rate = { points: 45, max_qty: 12.5, label };
+    assert.equal((await put(rate, "hub_manager")).status, 403);
+    assert.equal((await put({ ...rate, points: 0 })).status, 422);
+    assert.equal((await put({ ...rate, max_qty: 12.3 })).status, 422);
+    assert.equal((await put({ ...rate, label: { en: "Clothes" } })).status, 422);
+    assert.equal(
+      (await call("PUT", "admin/point-rates/shoes", { ...ADMIN, body: rate })).status,
+      404,
+    );
+    const done = await (await put(rate)).json();
+    assert.deepEqual([done.code, done.points, done.max_qty], ["clothes", 45, 12.5]);
+    const hi = await (
+      await call("GET", "point-rates", { headers: { "accept-language": "hi" } })
+    ).json();
+    assert.equal(hi.items.find((/** @type {any} */ r) => r.code === "clothes").label, "कपड़े");
+    const en = await (await call("GET", "point-rates")).json();
+    assert.equal(en.items.find((/** @type {any} */ r) => r.code === "clothes").points, 45);
+    await put({ points: 40, max_qty: 15, label }); // as seeded, for the donation tests
+  });
+
+  test("an NGO needs its version in If-Match, a stale one is refused, and a change bumps it", async () => {
+    const { items } = await (await call("GET", "ngos", ADMIN)).json();
+    const ngo = items.find((/** @type {any} */ n) => !n.verified);
+    const path = `admin/ngos/${ngo.id}`;
+    const patch = (/** @type {object} */ body, /** @type {number} */ version, role = "admin") =>
+      call("PATCH", path, { role, body, headers: { "if-match": `"${version}"` } });
+    assert.equal((await call("PATCH", path, { ...ADMIN, body: { verified: true } })).status, 428);
+    const stale = await patch({ verified: true }, 99);
+    assert.equal(stale.status, 412);
+    assert.equal((await stale.json()).code, "request.version_mismatch");
+    const body = await (
+      await patch({ verified: true, status: "paused", note: null }, ngo.version)
+    ).json();
+    assert.deepEqual(
+      [body.verified, body.status, body.note, body.version],
+      [true, "paused", null, ngo.version + 1],
+    );
+    const same = await (await patch({ verified: true }, body.version)).json();
+    assert.equal(same.version, body.version, "nothing changed, so the version stays");
+    assert.equal((await patch({}, 1, "hub_manager")).status, 403);
+    assert.equal((await patch({ kind: "zoo" }, body.version)).status, 422);
   });
 });
