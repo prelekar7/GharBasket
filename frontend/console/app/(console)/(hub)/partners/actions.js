@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { ApiProblem, apiPost } from "@/lib/api.js";
+import { ApiProblem, apiPost, apiPut } from "@/lib/api.js";
 import { fieldErrors, humanMessage } from "@/lib/ops-errors.js";
 
 /**
@@ -67,5 +67,28 @@ export async function fileLinks(documentId) {
     return { ok: true, urls: files.map((/** @type {{ url: string }} */ f) => f.url) };
   } catch (e) {
     return { ok: false, message: humanMessage(e) };
+  }
+}
+
+/**
+ * Saves new partner rates (`PUT /v1/hubs/{id}/partner-rates`, M8 §3.6; admin, audit-logged). Rows are dated: a rate starts on
+ * its `valid_from` (today or later) and the rate before it stays in force until then.
+ * @param {string} hubId
+ * @param {import("@/lib/rate-card.js").Rate[]} rates only the rates that changed
+ * @returns {Promise<{ ok: true } | { ok: false, message: string }>}
+ */
+export async function saveRates(hubId, rates) {
+  try {
+    await apiPut(`/v1/hubs/${encodeURIComponent(hubId)}/partner-rates`, { rates });
+    refresh();
+    return { ok: true };
+  } catch (e) {
+    return {
+      ok: false,
+      message: humanMessage(e, {
+        "partners.rate_invalid":
+          "A rate or its start date is not allowed. The start date must be today or later.",
+      }),
+    };
   }
 }

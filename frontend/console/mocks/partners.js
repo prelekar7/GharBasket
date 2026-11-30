@@ -8,6 +8,7 @@
 //   POST /v1/kyc-documents/{id}/file-links                      5-minute signed links, audit-logged (§3.1)
 //   POST /v1/kitchens/{partner_id}/inspection {grade, note}     Kitchen                            (§3.4)
 //   GET  /v1/hubs/{id}/partner-rates                            RateCard                           (§3.6)
+//   PUT  /v1/hubs/{id}/partner-rates {rates}                    RateCard; admin; dated rows        (§3.6)
 //   GET  /v1/partners/{id}/earnings/certificate?from&to         CertificateLink: a 5-minute PDF link (§3.7)
 // Documents are never Aadhaar and numbers only come back masked ("XXXXXX234F"). The fairness dashboard at the end
 // is still a proposal (M8 §8 only says it reads `assignment_runs`; no endpoint is specified).
@@ -343,6 +344,19 @@ const RATES = [
   { kind: "rider", basis: "dispatched_order", amount_paise: 800 },
   { kind: "packer", basis: "packed_order", amount_paise: 400 },
 ];
+
+/** One basis per kind (M8 §3.6). @type {[PartnerKind, string][]} */
+const KIND_BASIS = [
+  ["kitchen", "tiffin_portion"],
+  ["captain", "bag_delivered"],
+  ["rider", "dispatched_order"],
+  ["packer", "packed_order"],
+];
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The dated rate rows: the seeded rates from 9 Oct, plus whatever an admin has scheduled since. */
+const rateRows = () =>
+  mockStore("partners-rate-rows", () => RATES.map((r) => ({ ...r, valid_from: "2026-10-09" })));
 
 // ---- Fairness: the λ in use and the latest assignment runs (M8 §3.8; the real FairnessOut, backend/api/openapi.json) -------
 
@@ -702,17 +716,61 @@ export const partnersHandlers = [
       }),
   ),
 
-  // GET /v1/hubs/{id}/partner-rates (M8 §3.6): the hub's current rate card. Nothing here is computed by the console.
+  // GET /v1/hubs/{id}/partner-rates (M8 §3.6): each kind's rate in force today, then the rates scheduled for later.
   http.get("*/v1/hubs/:hub/partner-rates", ({ request, params }) => {
     const refused = deny(request, READERS);
     if (refused) return refused;
     if (roleOf(request) === null || params.hub !== HUB_ID) {
-      return problem(404, "hubs.not_found", "No such hub");
+      return problem(404, "hub_ops.hub_not_found", "No such hub");
     }
-    return HttpResponse.json({
-      hub_id: HUB_ID,
-      rates: RATES.map((r) => ({ ...r, valid_from: "2026-10-09" })),
-    });
+    const today = istDay(0, 12, 0).slice(0, 10);
+    const rows = rateRows();
+    const inForce = KIND_BASIS.map(([kind]) =>
+      rows
+        .filter((r) => r.kind === kind && r.valid_from <= today)
+        .toSorted((x, y) => y.valid_from.localeCompare(x.valid_from))
+        .at(0),
+    ).filter((r) => r !== undefined);
+    const later = rows
+      .filter((r) => r.valid_from > today)
+      .toSorted((x, y) => x.valid_from.localeCompare(y.valid_from) || x.kind.localeCompare(y.kind));
+    return HttpResponse.json({ hub_id: HUB_ID, rates: [...inForce, ...later] });
+  }),
+
+  // PUT /v1/hubs/{id}/partner-rates (M8 §3.6, admin): upserts the dated rows it lists. The kind must have its own basis
+  // and valid_from must be today or later (422 partners.rate_invalid). Unknown hub: 404 hub_ops.hub_not_found.
+  http.put("*/v1/hubs/:hub/partner-rates", async ({ request, params }) => {
+    const refused = deny(request, ["admin"]);
+    if (refused) return refused;
+    if (params.hub !== HUB_ID) return problem(404, "hub_ops.hub_not_found", "No such hub");
+    const body = /** @type {any} */ (await request.json().catch(() => null));
+    const list = Array.isArray(body?.rates) ? body.rates : [];
+    if (list.length < 1 || list.length > 16)
+      return problem(422, "request.invalid", "Send between 1 and 16 rates");
+    const today = istDay(0, 12, 0).slice(0, 10);
+    for (const r of list) {
+      const basis = KIND_BASIS.find(([kind]) => kind === r?.kind)?.[1];
+      const paise = r?.amount_paise;
+      if (!Number.isInteger(paise) || paise < 0 || paise > 1_000_000)
+        return problem(422, "request.invalid", "Check the amount", {
+          errors: [fieldError("amount_paise", "0 to 1,000,000 paise", "value_error")],
+        });
+      if (r.basis !== basis || !DATE.test(String(r.valid_from)) || r.valid_from < today)
+        return problem(422, "partners.rate_invalid", "That rate is not allowed");
+    }
+    const rows = rateRows();
+    for (const r of list) {
+      const same = rows.find((x) => x.kind === r.kind && x.valid_from === r.valid_from);
+      if (same) same.amount_paise = r.amount_paise;
+      else
+        rows.push({
+          kind: r.kind,
+          basis: r.basis,
+          amount_paise: r.amount_paise,
+          valid_from: r.valid_from,
+        });
+    }
+    return HttpResponse.json({ hub_id: HUB_ID, rates: rows });
   }),
 
   // GET /v1/hubs/{hub_id}/fairness?runs=28 (M8 §3.8): hub_manager, franchise_owner (their hub), admin. A hub outside the grants is 403.
