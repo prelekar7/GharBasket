@@ -7,14 +7,16 @@ This page explains how to delete your **GharBasket** account and what happens to
 If you are a customer:
 
 1. Open GharBasket and sign in with your mobile number.
-2. Go to **Profile → Privacy and data → Delete my account**.
+2. Customers: go to **Profile → Privacy and data → Delete my account**. Society Captains, home kitchens, riders and packers: tap **Delete my account** with your account settings, on the earnings screen (packers: the packing queue).
 3. Tap **Delete account**. For your safety, we send a fresh OTP to your number first.
 
 You are signed out on every device at once.
 
+A partner who still has work in hand (a route on the road or published, bags held for residents, accepted tiffins, or a bag being packed) is asked to finish it first. Earnings you are owed are still paid after your account is deleted.
+
 ## 2. Ask us without the app
 
-If you cannot use the app, or you are a partner (Society Captain, home kitchen, rider or packer), write to us:
+If you cannot use the app, write to us:
 
 - **Email:** [info@ubglobal.in](mailto:info@ubglobal.in?subject=Delete%20my%20GharBasket%20account)
 - **Subject:** Delete my GharBasket account
@@ -40,7 +42,7 @@ After the 30 days we delete your personal data. If something is still open (an o
 | Photos, chat assistant conversations, notification records, consents | Deleted |
 | Partner KYC and bank details | Deleted once your last payout is made |
 | Orders and money records (wallet, ledger, payments) | **Kept** for up to 8 years after the end of the financial year they belong to, as Indian tax and accounting law can require. They stay with an account number that no longer leads to you |
-| Payment messages from Razorpay | Kept with the money records; your phone number, email and UPI ID are removed from them |
+| Payment messages from Razorpay | 180 days after we receive them; if your account is deleted sooner, your phone number, email and UPI ID are removed from them then |
 | Database backups | Older copies are replaced over time; daily backups are deleted after 30 days |
 
 ## 5. Only some of your data?
