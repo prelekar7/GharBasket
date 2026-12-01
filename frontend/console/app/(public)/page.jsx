@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { linkButton, PublicFooter, PublicHeader } from "@/components/public/Chrome.jsx";
+import { GetTheApp } from "@/components/public/GetTheApp.jsx";
+import { getLatestAndroid } from "@/lib/app-release-cache.js";
 import { APP_URL } from "@/lib/public-lang.js";
 import { isPublicMock } from "@/lib/public-source.js";
 
@@ -115,7 +117,8 @@ function ExampleWeek() {
  */
 const SAMPLE_COOK = isPublicMock(process.env) ? "/cook/k7m2qx4rta" : null;
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const apk = await getLatestAndroid();
   return (
     <>
       <PublicHeader wide>
@@ -155,19 +158,13 @@ export default function LandingPage() {
               approve it by 9 PM the evening before; a neighbour in your society hands it over the
               next morning.
             </p>
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={APP_URL}
-                className={`${linkButton.base} ${linkButton.primary} ${linkButton.lg}`}
-              >
-                Open the app
-              </a>
-              <a href="#societies" className="font-semibold text-fg">
-                Got a link from a neighbour?
-              </a>
-            </div>
+            <GetTheApp
+              appUrl={APP_URL}
+              version={apk.version}
+              sizeMb={(apk.sizeBytes / 1_000_000).toFixed(0)}
+            />
             <p className="m-0 text-base leading-6 text-fg-secondary">
-              Kharghar, Kamothe and New Panvel for now. Works on any phone as an app from your
+              Kharghar, Kamothe and New Panvel for now. An Android app, or on any phone from your
               browser, in English, हिन्दी and मराठी.
             </p>
           </div>

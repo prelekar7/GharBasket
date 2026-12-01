@@ -1,6 +1,5 @@
 import {
   Button,
-  Dialog,
   formatPaise,
   RadioCards,
   Select,
@@ -16,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { useMandate, useWallet } from "@/features/billing/queries.js";
 import { useSociety } from "@/features/community/queries.js";
 import { flatNumber } from "@/features/identity/address.js";
+import { DeleteAccount } from "@/features/identity/DeleteAccount.jsx";
 import {
   exportStage,
   fileSize,
@@ -23,7 +23,6 @@ import {
   istDate,
   useChangeAddress,
   useDataExportStatus,
-  useDeleteAccount,
   useDevices,
   useMyHousehold,
   useRequestDataExport,
@@ -62,13 +61,11 @@ function Profile() {
   const [tower, setTower] = useState("");
   const [flatNo, setFlatNo] = useState("");
   const [sheet, setSheet] = useState(/** @type {SheetName} */ (null));
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const devices = useDevices();
   const revoke = useRevokeDevice();
   const exportData = useRequestDataExport();
   const exportStatus = useDataExportStatus(sheet === "privacy");
   const stage = exportStage(exportStatus.data);
-  const deleteAccount = useDeleteAccount();
 
   const senior = !!user?.senior_mode;
   const leave = async (/** @type {boolean} */ everywhere) => {
@@ -425,31 +422,9 @@ function Profile() {
               </Button>
             </>
           )}
-          <Button variant="danger" block onPress={() => setConfirmDelete(true)}>
-            {t("profile.delete")}
-          </Button>
+          <DeleteAccount />
         </div>
       </Sheet>
-
-      <Dialog
-        title={t("profile.deleteTitle")}
-        confirmLabel={t("profile.deleteConfirm")}
-        cancelLabel={t("profile.keep")}
-        tone="danger"
-        isOpen={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        onConfirm={() =>
-          deleteAccount.mutate(undefined, {
-            onSuccess: async (r) => {
-              toast(t("profile.deleted", { date: shortDate(r.purge_on, lang) }));
-              await leave(false);
-            },
-            onError: () => toast(t("profile.saveFailed")),
-          })
-        }
-      >
-        {t("profile.deleteBody")}
-      </Dialog>
     </div>
   );
 }

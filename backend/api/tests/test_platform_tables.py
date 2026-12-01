@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx2
@@ -10,13 +11,16 @@ import structlog
 from fastapi import FastAPI
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gharbasket.main import create_app
+from gharbasket.platform import jobs as platform_jobs
 from gharbasket.platform.audit import record
 from gharbasket.platform.db import DbSession, create_engine
 from gharbasket.platform.errors import ProblemError
 from gharbasket.platform.idempotency import Idempotent
+from gharbasket.platform.jobs import JOBS, purge_audit_log, run_job
 from gharbasket.platform.models import AuditEntry, IdempotencyKey, OutboxEvent
 from gharbasket.platform.outbox import publish
 from gharbasket.platform.pagination import decode_cursor, encode_cursor
@@ -247,6 +251,67 @@ async def test_audit_entries_carry_the_request_id(db_session: AsyncSession) -> N
     assert entry.actor_user_id == actor
     assert entry.request_id == "req-audit-1"
     assert entry.after == {"role": "hub_manager"}
+
+
+def audit_at(entity_id: str, at: datetime) -> AuditEntry:
+    return AuditEntry(action="test.retention", entity_type="test", entity_id=entity_id, at=at)
+
+
+async def retention_rows(session: AsyncSession) -> set[str]:
+    rows = await session.execute(
+        select(AuditEntry.entity_id).where(AuditEntry.action == "test.retention")
+    )
+    return set(rows.scalars())
+
+
+@pytest.mark.services
+async def test_the_audit_log_refuses_updates_and_deletes_inside_its_3_years(
+    db_session: AsyncSession,
+) -> None:
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [audit_at("young", now - timedelta(days=1)), audit_at("old", now - timedelta(days=1100))]
+    )
+    await db_session.flush()
+
+    for change in (
+        update(AuditEntry).where(AuditEntry.entity_id == "old").values(action="test.changed"),
+        delete(AuditEntry).where(AuditEntry.entity_id == "young"),
+    ):
+        with pytest.raises(DBAPIError, match="append-only"):
+            async with db_session.begin_nested():
+                await db_session.execute(change)
+    # The one exception: a row past its 3 years may go (purge_audit_log).
+    await db_session.execute(delete(AuditEntry).where(AuditEntry.entity_id == "old"))
+    assert await retention_rows(db_session) == {"young"}
+
+
+@pytest.mark.services
+async def test_purge_audit_log_deletes_entries_past_3_years_in_batches(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert JOBS["purge_audit_log"].run is purge_audit_log
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [audit_at(f"old-{n}", now - timedelta(days=1100 + n)) for n in range(5)]
+        + [audit_at("inside", now - timedelta(days=1090)), audit_at("new", now)]
+    )
+    await db_session.commit()
+    monkeypatch.setattr(platform_jobs, "PURGE_BATCH", 2)
+    monkeypatch.setattr(platform_jobs, "PURGE_MAX_BATCHES", 2)
+
+    async def purge(at: datetime) -> dict[str, object] | None:
+        run = await run_job(
+            db_session, "purge_audit_log", settings=make_settings(), scheduled_for=at
+        )
+        assert run.status == "ok", run.error
+        return run.summary
+
+    # Two rows a statement, two statements a run: 4 of the 5 old rows, then the last one.
+    assert await purge(now) == {"deleted": 4, "more": True}
+    # A run for a later time (by hand) still cuts at the database's now, as the trigger does.
+    assert await purge(now + timedelta(days=30)) == {"deleted": 1, "more": False}
+    assert await retention_rows(db_session) == {"inside", "new"}
 
 
 # --- cursor pagination ------------------------------------------------------------------------

@@ -91,7 +91,7 @@ Purposes, limits and retention below were confirmed by the owner on 2026-10-08.
 | `platform.idempotency_keys` | key, user_id, request_hash, response jsonb, status_code, created_at | 24 h TTL cleanup job |
 | `platform.job_runs` | id, name, scheduled_for, started_at, finished_at, status (ok, failed, skipped), summary jsonb, error, request_id | One row per job run (never cleaned in v1) |
 | `platform.environment` | singleton (pk, always true), name (dev, test, staging, prod), marked_at | One row: which deployment the database belongs to. Written by every migration run on a shared database from `APP_ENV` (unset is `prod`); a `prod` mark is never replaced. The seed, simulator, demo loader and rollback refuse `prod` (ADR-0036) |
-| `platform.audit_log` | id, actor_user_id, action, entity_type, entity_id, before jsonb, after jsonb, at | Admin actions |
+| `platform.audit_log` | id, actor_user_id, action, entity_type, entity_id, before jsonb, after jsonb, at | Admin actions. Append-only in the database: the trigger `audit_log_append_only` refuses every UPDATE and the DELETE of a row younger than 3 years; `purge_audit_log` deletes the older ones (handbook 13 §13.11) |
 | `platform.uploads` | key (pk), user_id, purpose, content_type, size_bytes, created_at, claimed_by (module), claimed_at, delete_after | One row per presign; the owning module claims the key when it saves it |
 | `platform.feature_flags` (optional; PostHog is primary) | key, enabled, rules jsonb | Server-side kill switches (e.g. ML fallback) |
 
@@ -105,6 +105,7 @@ Purposes, limits and retention below were confirmed by the owner on 2026-10-08.
 | `outbox_sweep` | Hourly from GitHub Actions; every few minutes from the external cron | Picks up rows the after-commit relay missed (restart, error); reports `sent`, `failed`, `pending` |
 | `sweep_uploads` | Daily 04:13 IST (GitHub Actions) | Deletes objects never claimed within 24 h, and claimed ones past `delete_after` |
 | `cleanup_idempotency_keys` | Daily 04:03 IST (GitHub Actions) | Deletes keys older than 24 h |
+| `purge_audit_log` | Daily 04:03 IST (GitHub Actions, with `cleanup_idempotency_keys`) | Deletes audit entries older than 3 years (handbook 13 §13.5), cut at the earlier of `scheduled_for` and the database's `now()`, as the trigger is. In batches with `platform.jobs.delete_in_batches`: 5,000 rows a statement, each committed, at most 100,000 a run, reporting `{deleted, more}`; other modules' retention purges use the same helper on their own tables |
 | `ops_check` | VM: 06:30, 12:30, 21:15, 23:45 IST (ADR-0033) | Runs every registered probe (below); `ok` with `{probes, problems: []}`, or `failed` with the problems joined in `error` and listed in its summary; its 500 answer carries them as `problems` (no other job's error text is sent back), so the scheduler sends them to the `ops` alert |
 | Backups | — | Neon point-in-time restore; a scheduled `pg_dump` to R2 can be added via the jobs workflow |
 

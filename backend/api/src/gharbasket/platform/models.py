@@ -65,11 +65,14 @@ class IdempotencyKey(Base):
 
 
 class AuditEntry(Base):
-    """Who changed what, for admin and money-related actions."""
+    """Who changed what, for admin and money-related actions. Append-only: a trigger refuses
+    UPDATE and DELETE, except `purge_audit_log` deleting rows older than 3 years (handbook 13
+    §13.11)."""
 
     __tablename__ = "audit_log"
     __table_args__ = (
         Index("ix_audit_log_entity", "entity_type", "entity_id"),
+        Index("ix_audit_log_at", "at"),  # purge_audit_log finds rows past 3 years
         {"schema": SCHEMA},
     )
 

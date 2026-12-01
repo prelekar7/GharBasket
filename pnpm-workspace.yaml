@@ -20,6 +20,13 @@ allowBuilds:
 # Remove once msw's own range resolves a patched vite.
 overrides:
   "msw>vite": 8.3.5
+  # GHSA-ghv9-86vm-4v8m (critical, command injection on Windows): cross-spawn < 7.1.0 reaches the
+  # mobile app's production dependencies through @vercel/functions > @vercel/oidc > execa, and dev
+  # tools through @capacitor/cli and workbox-build. 7.1.2 is the same maintainer and dependencies
+  # (checked 2026-12-01). Remove once those packages resolve >= 7.1.0 themselves.
+  "cross-spawn@<7.1.0": 7.1.2
+  # undici 8.0.0 to 8.12.1 (four high advisories) comes in through jsdom, test-only.
+  "undici@>=8.0.0 <8.12.2": 8.12.4
 
 # `pnpm audit` (CI job "Dependency audit", scripts/dependency-audit.sh): high and critical
 # advisories fail. An accepted advisory goes under `ignore` as its GHSA ID with a comment: the

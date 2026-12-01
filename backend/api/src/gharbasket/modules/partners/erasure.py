@@ -6,17 +6,21 @@ them. Kept without anything personal: her partner records, which M5's payouts an
 point at, the kitchen with its skills and grade (no public page), and the assignments that back
 earning entries. Where she acted as staff, her id is dropped. M1 runs this only once she is owed
 nothing (`billing.api.partner_payable_open`), because her last payout needs the bank document.
+
+Before that, `open_duties` says what a kitchen still has to cook (M1 §3.5): a deletion request
+waits until the tiffins she said yes to are cooked or handed back.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
-from sqlalchemy import Executable, delete, or_, select, update
+from sqlalchemy import Executable, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gharbasket.modules.partners import kitchens, ratings, service
 from gharbasket.modules.partners.models import (
     Application,
+    Assignment,
     AssignmentEvent,
     Kitchen,
     KycDocument,
@@ -27,6 +31,25 @@ from gharbasket.modules.partners.models import (
 from gharbasket.platform import files
 
 FORMER = "Former partner"
+# An assignment she said yes to and has not finished: the customers' tiffins depend on her.
+COOKING = ("accepted", "preparing", "ready")
+
+
+async def open_duties(session: AsyncSession, user_id: uuid.UUID, today: date) -> dict[str, int]:
+    """`kitchen_tiffins`: her kitchen's accepted, preparing or ready assignments for today or a
+    later day. Offers she has not answered do not count: leaving releases them (`leave_for_user`).
+    An empty dict when she has none."""
+    count = await session.scalar(
+        select(func.count())
+        .select_from(Assignment)
+        .join(Partner, Partner.id == Assignment.partner_id)
+        .where(
+            Partner.user_id == user_id,
+            Assignment.status.in_(COOKING),
+            Assignment.on_date >= today,
+        )
+    )
+    return {"kitchen_tiffins": count} if count else {}
 
 
 async def _run(session: AsyncSession, statement: Executable) -> int:

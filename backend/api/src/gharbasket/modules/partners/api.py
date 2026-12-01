@@ -80,6 +80,7 @@ __all__ = [
     "get_partner",
     "get_partners",
     "kitchen_places",
+    "open_duties_for_user",
     "partner_facts",
     "partner_for_user",
     "partners_for_user",
@@ -218,6 +219,14 @@ async def anonymise_for_user(
     deleted; her partner records and kitchen stay for the payouts and ledger, nameless and without
     address or FSSAI number (`erasure`)."""
     return await erasure.erase_for_user(session, user_id)
+
+
+async def open_duties_for_user(
+    session: AsyncSession, user_id: uuid.UUID, today: date
+) -> dict[str, int]:
+    """M1's deletion request (M1 §3.5): `kitchen_tiffins`, her kitchen's accepted, preparing or
+    ready assignments from `today`, with their count; an empty dict when she has none."""
+    return await erasure.open_duties(session, user_id, today)
 
 
 async def export_for_user(session: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:

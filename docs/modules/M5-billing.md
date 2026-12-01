@@ -672,7 +672,7 @@ The owner chose to test the whole app with real payments on staging before the l
 | `billing.postings` | entry_id, account_id, amount (signed minor units: debit +, credit −) — deferred trigger enforces Σ = 0 per currency; append-only |
 | `billing.payments` | id, user_id, provider, provider_ref, amount_paise, status, purpose, mode (`test`, `live`; §3.10) |
 | `billing.mandates` | id, user_id, provider_ref, max_paise, status, last_notice_at — **not created in this phase** (§3.7) |
-| `billing.payment_webhooks` | id, provider, event_id (unique), payload jsonb, processed_at |
+| `billing.payment_webhooks` | id, provider, event_id (unique), payload jsonb, processed_at; kept 180 days (`purge_payment_webhooks`) |
 | `billing.payouts` | id, partner_id, week (ISO, e.g. 2027-W03), period_from, period_to, amount_paise, status (held, pending, processing, processed, failed), hold_reason, provider (simulated, razorpay_route), provider_ref, entry_id, attempts, created_at, processed_at; unique (partner_id, week) |
 | `billing.points_lots` | id, user_id, points, remaining, earned_at, expires_at, source_type, source_id, entry_id; unique (source_type, source_id) |
 | `billing.refunds` | id, user_id, amount_paise, reason (customer, account_deleted, order), order_id (M4's order, for reason order; no foreign key across schemas), status, idempotency_key, created_at, settled_at (§3.3) |
@@ -700,6 +700,7 @@ The owner chose to test the whole app with real payments on staging before the l
 | `send_refunds` | Every 5 minutes (VM scheduler) | Sends pending refund-to-source parts to Razorpay; receipt-matched before any resend (§3.3) |
 | `reconcile_payments` | Hourly at :17 | Razorpay payments and refunds vs our records; heals lost webhooks, opens items (§3.4) |
 | `expire_kindness_points` | Daily 00:30 IST | Oldest lot first (§3.6) |
+| `purge_payment_webhooks` | Daily 04:33 IST (GitHub Actions, with `purge_notifications`) | Deletes `billing.payment_webhooks` rows received more than 180 days before the run (handbook 13 §13.5), 5,000 a statement, each batch committed, at most 100,000 a run (`more: true` when the cap was reached; the next run carries on). Nothing refers to a stored webhook, so the whole row goes; reconciliation asks Razorpay, not these rows. Index `ix_billing_payment_webhooks_received_at` (migration `20261201_0900_platform_retention_purges`) |
 | `weekly_payouts` | Monday 10:00 IST | Partner payables up to Sunday 23:59 IST; eligible partners only; the simulated provider in the prototype (§3.5) |
 | `recognise_delivered_revenue` | Manual (`just job recognise_delivered_revenue`) | Backfill: the `orders.delivered` consumer again over every relayed event; idempotent by key (§3.9) |
 | `billing_cutover_prepare`, `billing_cutover_live` | Manual, once, live only (`docs/runbooks/live-cutover.md`) | The cut-over (§3.10); idempotent |

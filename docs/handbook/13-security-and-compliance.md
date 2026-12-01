@@ -50,6 +50,8 @@ flowchart LR
         RZP["Razorpay"]
         WA["WhatsApp Cloud API"]
         LLM["Claude API"]
+        OFM["OpenFreeMap (map tiles)"]
+        MLK["Google ML Kit code scanner (Play services)"]
     end
 
     MOB -- "HTTPS + Bearer JWT" --> RTLS
@@ -61,6 +63,9 @@ flowchart LR
     API -- "presigned URLs only" --> S3
     API -- "HTTPS + service token, no household ids" --> ML
     MOB -- "OTP" --> FB
+    MOB -- "map tile requests: IP and viewed area, no account data" --> OFM
+    MOB -- "partner QR scan: on-device, diagnostics to Google" --> MLK
+    WEB -- "map tile requests" --> OFM
     API -- "verify ID token" --> FB
     RZP -- "signed webhooks" --> RTLS
     API -- "orders, refunds, payouts" --> RZP
@@ -78,7 +83,7 @@ Details are in D24 ([ADR-0024](../adr/0024-sign-in-firebase-otp-own-tokens.md)).
    - access JWT: 15 minutes, HS256 with a `kid` for key rotation (key in Infisical), carries `sub`, `sid` (session), `roles[]`, `jti`;
    - refresh token: opaque, **stored only as an HMAC-SHA256 with a server pepper**, in a session that lasts at most 30 days, **rotated on every use**. If a used token comes back within 2 minutes while its child is unused (a lost response), the child is replaced; any other reuse revokes the whole session (`auth.refresh_reused`, theft detection).
 3. Storage: the Capacitor app sends `Authorization: Bearer` and keeps the refresh token in secure storage (Android Keystore). Browsers (PWA and console) send `X-GB-Client: web` and never see a token: the API sets httpOnly cookies `__Host-gb_at` (Path=/, 15 minutes) and `__Secure-gb_rt` (Path=/v1/auth). Vercel rewrites `/v1/*` to the API, so the cookies are same-origin. The prefixes mean a browser takes these cookies only from an HTTPS response that marks them `Secure`, so a plain-HTTP page cannot plant one.
-   - **Rename of the refresh cookie (ASVS F8, 2026-11).** It was `gb_rt`. The API reads `__Secure-gb_rt` first, else `gb_rt`, so nobody was signed out. It sets `__Secure-gb_rt` on every exchange and refresh, and clears a `gb_rt` sent alongside. A client that sent no `__Secure-gb_rt` also gets `gb_rt` with the same value, because the console's server still reads only `gb_rt`. Once the console reads the new name (target 2026-11-30), `WRITE_LEGACY_REFRESH_COOKIE` in `platform/web_session.py` is set to false: `gb_rt` is then only cleared. Thirty days later (target 2026-12-31) the old name is removed. No session can last longer than 30 days, so none can still depend on it. The log event `legacy_refresh_cookie_read` shows who still sends only the old name.
+   - **Rename of the refresh cookie (ASVS F8, 2026-11).** It was `gb_rt`. The API reads `__Secure-gb_rt` first, else `gb_rt`, so nobody was signed out. It sets `__Secure-gb_rt` on every exchange and refresh, and clears a `gb_rt` sent alongside. A client that sent no `__Secure-gb_rt` also gets `gb_rt` with the same value, because the console's server read only `gb_rt`. The console now reads `__Secure-gb_rt` first, else `gb_rt`, sends the token to the API under the new name, and clears both at sign-out (`frontend/console/lib/auth-api.js`, 29 Nov 2026). Once that is deployed, `WRITE_LEGACY_REFRESH_COOKIE` in `platform/web_session.py` is set to false: `gb_rt` is then only cleared. Thirty days later (target 2026-12-31) the old name is removed. No session can last longer than 30 days, so none can still depend on it. The log event `legacy_refresh_cookie_read` shows who still sends only the old name.
 4. **CSRF:** a cookie-authenticated POST, PATCH, PUT or DELETE without `X-GB-Client: web`, or from an Origin outside `WEB_ORIGINS`, gets 403 `auth.csrf_rejected`.
 5. **Instant sign-out:** logout, logout-all, device sign-out and refresh reuse put the session on a Valkey deny-list for the access token's remaining life. A refresh always checks the session in Postgres.
    - **Instant role revocation (ASVS F7, 2026-11).** When an admin revokes a staff grant, the grant and the second of the revoke go to Valkey (`gb:revoked-grants:<user id>`) after the commit. A token issued by then that still carries the grant gets 401 `auth.invalid_token` at its next request, and the app refreshes into a token read from `user_roles`. Only tokens with a role besides `customer` are checked, in the same round trip as the deny-list. A 5-second allowance covers clock differences between API instances. Giving the role back through the admin endpoint clears the entry. If Valkey is down, both checks fail open (I1), and the role lasts until the token expires (15 minutes at most). Partner suspension and the end of a captain's appointment still wait for the next refresh (follow-up: their outbox consumers need a Valkey client).
@@ -139,7 +144,7 @@ Details are in D24 ([ADR-0024](../adr/0024-sign-in-firebase-otp-own-tokens.md)).
 | Payment card data | Never touches our servers (Razorpay hosted checkout) |
 | Logs | structlog with a PII scrubber, run last on every line (M0 §6.4). By pattern, anywhere in the text, including tracebacks: phone numbers, e-mail addresses, JWTs, bearer and basic credentials, and connection-string passwords. By field name, at any depth: names (`full_name`, `display_name` …) and addresses (`address`, `line1`, `flat`, `landmark` …). A bare `name` is masked inside logged data, but not as a top-level field, where it names code. Free-text names cannot be found by pattern, so code never passes people's names or addresses to a logger as text (handbook 11 §11.7). The access log has the path only, never the query string. Assistant messages scrubbed in the API (phones, e-mails, Aadhaar, PIN codes, addresses, the household's own names) before they are stored or sent to the ML service |
 | Backups | Staging is a Neon child branch with no point-in-time restore: `before-demo-*` restore points, and a daily `pg_dump` (kept 30 days) to the private R2 bucket `gb-staging-backups` (handbook 12 §12.4). The dump holds personal data, so the bucket stays private and its token covers that bucket only |
-| Retention | GPS pings 90 days; webhook payloads 180 days; audit log 3 years; deleted accounts purged within 30 days |
+| Retention | Each enforced by a daily job (`infra/jobs/schedule.yaml`) or a delete date on the file: GPS pings 90 days (`purge_gps_pings`); webhook payloads 180 days (Razorpay's by `purge_payment_webhooks`, WhatsApp's by `purge_notifications`); audit log 3 years (`purge_audit_log`); delivery-proof photos 90 days after the delivery date; issue and donation photos 90 days (after resolution, pickup or cancellation); NGO hand-off photos 3 years (`handoffs.py`); deleted accounts purged after the 30-day grace (`purge_deleted_users`) |
 
 ## 13.6 Privacy — DPDP Act 2023 and DPDP Rules 2025
 
@@ -149,7 +154,7 @@ Details are in D24 ([ADR-0024](../adr/0024-sign-in-firebase-otp-own-tokens.md)).
 | Purpose limitation | Purposes: `service_delivery`, `personalisation`, `health_personalisation` (separate opt-in), `marketing` (opt-in), `research_anonymised`, `whatsapp` (opt-in to WhatsApp updates) |
 | Data minimisation | Age bands, not birth dates. No Aadhaar. Health tags optional. Uploaded photos lose their GPS and other metadata when accepted |
 | Right to access / correction | `POST /v1/me/data-export`, then `GET` for a 5-minute download link to one JSON file kept 7 days (M1 §3.3); editable profile |
-| Right to erasure | `DELETE /v1/me` → every device signed out at once and the wallet refunded to its source; signing in again within 30 days cancels; after 30 days `purge_deleted_users` hard-deletes personal data module by module, and keeps orders and the append-only ledger under ids that no longer lead to a person (legal record keeping; M1 §3.5). A partner's KYC documents and files go too, once she has been paid what she is owed; her partner record stays, nameless, for the payouts. Assistant chats are deleted |
+| Right to erasure | `DELETE /v1/me` → every device signed out at once and the wallet refunded to its source; signing in again within 30 days cancels; after 30 days `purge_deleted_users` hard-deletes personal data module by module, and keeps orders and the append-only ledger under ids that no longer lead to a person (legal record keeping; M1 §3.5). Every role can ask from inside the app (Google Play); a partner who still holds a route, bags, tiffins or a bag being packed is asked to finish or hand it over first (409 `identity.deletion_blocked_open_duties`). A partner's KYC documents and files go too, once she has been paid what she is owed; her partner record stays, nameless, for the payouts. Assistant chats are deleted |
 | Children | No direct collection from children; only age bands entered by the adult account holder |
 | Breach handling | Runbook [`dpdp-breach.md`](../runbooks/dpdp-breach.md): contain, assess, notify the Data Protection Board and affected users as required |
 | Academic data | Per the accepted proposal, demonstrations use **synthetic** or **consented** pilot data only (`data_source` tag) |
@@ -200,7 +205,7 @@ In the prototype, KYC checks are **simulated** (no real document verification AP
 
 ## 13.11 Audit log
 
-`platform.audit_log` records every privileged action: price changes, KYC decisions, refunds and manual ledger adjustments, role grants, data exports and deletions. Each row stores actor, role, scope, action, before/after summary and timestamp. Rows are append-only.
+`platform.audit_log` records every privileged action: price changes, KYC decisions, refunds and manual ledger adjustments, role grants, data exports and deletions. Each row stores actor, role, scope, action, before/after summary and timestamp. Rows are append-only, enforced in the database since 1 Dec 2026: the trigger `audit_log_append_only` refuses every UPDATE and every DELETE of a row younger than 3 years. The one exception is the retention purge, `purge_audit_log` (daily 04:03 IST), which deletes rows older than 3 years in batches (M0 §6). TRUNCATE is not caught by the trigger and is never used on this table.
 
 ## Decisions & open questions
 

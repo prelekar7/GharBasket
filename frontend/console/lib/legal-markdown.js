@@ -1,5 +1,5 @@
 /**
- * The public legal pages (/terms, /refund-policy, /contact, /privacy) are rendered from the reviewed
+ * The public legal pages (/terms, /refund-policy, /contact, /privacy, /delete-account) are rendered from the reviewed
  * drafts in docs/legal/ (copied to content/legal/; a test keeps the copies identical). This reads
  * the small Markdown subset those files use, into blocks the page renders with React (no HTML
  * strings, so nothing in the text can inject markup):
@@ -22,6 +22,7 @@ const DOC_LINKS = /** @type {Record<string, string>} */ ({
   "refunds.md": "/refund-policy", // /refunds is the console's admin page
   "contact.md": "/contact",
   "privacy.md": "/privacy",
+  "delete-account.md": "/delete-account",
 });
 
 /** `[LEGAL BUSINESS NAME]`, `[EFFECTIVE DATE]`, `[GSTIN if registered]`: two capitals to start. */

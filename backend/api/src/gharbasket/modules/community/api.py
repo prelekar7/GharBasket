@@ -71,6 +71,7 @@ __all__ = [
     "anonymise_for_user",
     "captain_card",
     "captain_for_society",
+    "captain_society_for_user",
     "contains",
     "export_for_user",
     "get_society",
@@ -271,6 +272,14 @@ async def is_active_captain(
         )
     )
     return found.first() is not None
+
+
+async def captain_society_for_user(session: AsyncSession, user_id: uuid.UUID) -> uuid.UUID | None:
+    """The society she is the active captain of (one at most), or None: M7's duty check for
+    M1's deletion request (M1 §3.5)."""
+    return await session.scalar(
+        select(Captain.society_id).where(Captain.user_id == user_id, Captain.status == "active")
+    )
 
 
 # --- donation pickups (§3.4, §3.8): M7's return leg and the captain's flat checklist -----------

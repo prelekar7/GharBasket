@@ -38,7 +38,7 @@ export function PublicHeader({ children, wide = false }) {
 }
 
 /**
- * Footer of the public pages: the legal pages (privacy, terms, refunds, contact), optional language switch, and the staff sign-in
+ * Footer of the public pages: the legal pages (privacy, terms, refunds, contact, delete account), optional language switch, and the staff sign-in
  * (signed-out staff land here now that "/" no longer redirects to the sign-in).
  * @param {{ lang?: "en" | "hi", switchLang?: boolean, wide?: boolean, note?: string }} props
  */
@@ -71,6 +71,9 @@ export function PublicFooter({ lang = "en", switchLang = false, wide = false, no
             </a>
           </nav>
         )}
+        <Link href="/#get-app" className="text-link">
+          {hi ? "ऐप डाउनलोड करें" : "Get the app"}
+        </Link>
         <Link href="/privacy" className="text-link">
           {hi ? "गोपनीयता नोटिस" : "Privacy notice"}
         </Link>
@@ -82,6 +85,9 @@ export function PublicFooter({ lang = "en", switchLang = false, wide = false, no
         </Link>
         <Link href="/contact" className="text-link">
           {hi ? "संपर्क" : "Contact"}
+        </Link>
+        <Link href="/delete-account" className="text-link">
+          {hi ? "खाता हटाएँ" : "Delete account"}
         </Link>
         <Link href="/login" className="text-link">
           Staff sign in

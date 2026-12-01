@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { budgetLockValue, todayIst } from "@/features/subscriptions/format.js";
 import { ApiError, request } from "@/lib/api.js";
+import { queryClient } from "@/lib/queryClient.js";
 import { useSession } from "@/lib/session.js";
 import { flatLabel } from "./address.js";
 
@@ -212,16 +213,26 @@ export const fileSize = (bytes) =>
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 /**
- * Delete the account after a grace period (DELETE /v1/me, M1, DPDP).
- * @proposal (not in the contract yet)
+ * What may block a partner's deletion (409 `identity.deletion_blocked_open_duties`, M1 §3.5):
+ * a route for today or later, bags in a captain's hands, tiffins a kitchen accepted, a bag being
+ * packed. Each has its line on the "Finish your work first" sheet.
+ */
+export const DUTY_KINDS = ["rider_route", "captain_bags", "kitchen_tiffins", "packing"];
+
+/**
+ * Delete the account after a 30-day grace period (DELETE /v1/me, M1 §3.5, DPDP). Bound to the
+ * app's query client, so it also works where no provider is mounted (a field role's error screen).
  */
 export function useDeleteAccount() {
-  return useMutation({
-    mutationFn: () =>
-      /** @type {Promise<{ status: string, purge_on: string }>} */ (
-        request("/v1/me", { method: "DELETE" })
-      ),
-  });
+  return useMutation(
+    {
+      mutationFn: () =>
+        /** @type {Promise<{ status: string, requested_at: string, purge_on: string, wallet_refund: { refund_id: string, amount_paise: number } | null }>} */ (
+          request("/v1/me", { method: "DELETE" })
+        ),
+    },
+    queryClient,
+  );
 }
 
 /**

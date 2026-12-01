@@ -158,7 +158,13 @@ async def my_export(
         if store is None:
             raise files.storage_unavailable()
         download = DataExportDownload(
-            url=store.signed_get(export.object_key),
+            # Saved as a file on the phone, not opened as text in the browser (1 Dec 2026).
+            url=store.signed_get(
+                export.object_key,
+                download_name=f"gharbasket-data-{export.ready_at:%Y-%m-%d}.json"
+                if export.ready_at
+                else "gharbasket-data.json",
+            ),
             expires_at=now.replace(microsecond=0) + files.GET_TTL,
             size_bytes=export.size_bytes,
         )
