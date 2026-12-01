@@ -9,11 +9,14 @@ import { Toasts } from "@/components/Toasts.jsx";
 import { downloadCsv } from "@/lib/csv.js";
 import { monthLabel } from "@/lib/months.js";
 import { claimOffer, confirmHandoff, presignPhoto, recordHandoff } from "./actions.js";
+import { HandoffPhotos } from "./HandoffPhotos.jsx";
 
 /**
  * M9 section 3.5: hand-offs, what is ready to hand over, the NGOs and the surplus on offer.
+ * `photo_urls` are 5-minute signed links minted when the list loads (empty if storage is down).
  * @typedef {{ id: string, ngo: { id: string, name: string }, kind: "items" | "food" | "meals",
- *   summary: { items: number, kg: number, meals: number }, photos: number, people_reached: number | null,
+ *   summary: { items: number, kg: number, meals: number }, photos: number,
+ *   photo_urls: { url: string, expires_at: string }[], people_reached: number | null,
  *   handed_at: string, recorded_by: "hub" | "ngo", confirmed_at: string | null, note: string | null }} Handoff
  * @typedef {{ handoffs: number, items: number, kg: number, meals: number, people_reached: number }} Report
  * @typedef {{ offer_id: string, product: { name: string }, qty: number, unit: string, kg: number,
@@ -125,6 +128,22 @@ export function HandoffsView({
             footer="Photos are stored privately; faces of the people you help are never required."
             labels={{ empty: "No hand-offs recorded this month." }}
           />
+          {handoffs.some((h) => h.photos > 0) && (
+            <div data-no-print className="min-w-0">
+              <Panel title="Proof photos" label="Proof photos">
+                {handoffs
+                  .filter((h) => h.photos > 0)
+                  .map((h) => (
+                    <div key={h.id} className="flex flex-col gap-2">
+                      <span className="text-sm leading-5 font-semibold">
+                        {day(h.handed_at)} · {summaryText(h.summary, h.kind)} · {h.ngo.name}
+                      </span>
+                      <HandoffPhotos handoff={h} />
+                    </div>
+                  ))}
+              </Panel>
+            </div>
+          )}
           <Panel
             title="Monthly report"
             aside={
