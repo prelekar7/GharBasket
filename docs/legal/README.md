@@ -1,6 +1,6 @@
 # docs/legal — customer-facing policy pages (DRAFTS)
 
-Four pages for the public site (`gharbasket.co.in`, the console app), which Razorpay checks before live activation:
+Five pages for the public site (`gharbasket.co.in`, the console app). Razorpay checks the first four before live activation; Google Play needs the account deletion page:
 
 | File | Page |
 |---|---|
@@ -8,6 +8,7 @@ Four pages for the public site (`gharbasket.co.in`, the console app), which Razo
 | [privacy.md](privacy.md) | Privacy Notice (DPDP Act 2023) |
 | [refunds.md](refunds.md) | Refund, Cancellation and Delivery Policy (also the shipping/delivery policy Razorpay asks for) |
 | [contact.md](contact.md) | Contact Us |
+| [delete-account.md](delete-account.md) | Deleting your account (the web page Google Play requires for account deletion; added 1 Dec 2026) |
 
 ## Status: drafts, not legal advice
 
@@ -30,6 +31,8 @@ Four pages for the public site (`gharbasket.co.in`, the console app), which Razo
 | refunds §3 | Pilot area: Panvel (Raigad district, Maharashtra) | The pilot plan (1–2 Panvel societies) |
 | refunds §7 | Razorpay states that a normal refund usually reaches you within 5 to 7 working days | Razorpay's published time for normal refunds (M5 §3.3 uses `speed: "normal"`) |
 | privacy §6 | Orders and money records kept 8 years after the end of their financial year | Covers the GST (72 months from the annual return's due date) and income-tax record periods. A CA should confirm. |
+
+**Change log.** 1 Dec 2026: privacy notice names OpenFreeMap (map tiles) and Google ML Kit's code scanner as recipients (§1, §4, §5), states the photo retention as built (door and handover 90 days, donation 90 days, NGO hand-off 3 years; §6) and points to the Delete account page (§7), so the Google Play data safety form matches it. The notice changed after the guide's approval of the pages, so the guide needs to look at it again. Notice version stays v1 (a new version needs a new consent version in the app).
 
 **Provider regions (owner, 28 Nov 2026):** the R2 buckets are in Cloudflare's APAC region and the Grafana Cloud stack in AWS ap-south-1 (Mumbai) (privacy §4).
 

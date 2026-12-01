@@ -17,7 +17,7 @@ from gharbasket.tools.grant_role import main as grant_role_command
 from gharbasket.tools.grant_role import run as grant_role_run
 
 from ..conftest import make_settings
-from .conftest import ClientFactory, bearer, sign_in
+from .conftest import ClientFactory, bearer, delete_test_audit, sign_in
 from .fake_firebase import FakeGoogle
 
 pytestmark = [pytest.mark.anyio, pytest.mark.services]
@@ -284,7 +284,7 @@ async def test_the_grant_role_command_creates_the_first_admin(database_url: str)
         async with AsyncSession(engine) as check:
             roles = await check.execute(select(UserRole.role).where(UserRole.user_id == user.id))
             assert sorted(roles.scalars()) == ["admin", "customer"]
-            await check.execute(delete(AuditEntry).where(AuditEntry.entity_id == str(user.id)))
+            await delete_test_audit(check, AuditEntry.entity_id == str(user.id))
             await check.execute(delete(User).where(User.id == user.id))
             await check.commit()
         assert message == f"granted admin to user {user.id}"

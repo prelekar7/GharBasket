@@ -15,6 +15,11 @@ Every run:
 
 `ops_check` runs the ops probes (platform/ops.py, M0 §6.1); the platform's own probes are here.
 
+Retention purges delete with `delete_in_batches`: a bounded number of rows per statement, each
+batch committed, so a purge never holds its row locks (or Neon's compute) for long. A run that
+reaches its cap reports `more: true` and the next day's run carries on. `purge_audit_log` keeps
+the audit log 3 years (handbook 13 §13.5, §13.11); a trigger refuses any other change to it.
+
 Modules register their jobs in their own `jobs.py`; `gharbasket.modules.registry.load_modules()`
 imports them all, in the app factory and in every tool (`just job`, `just seed`, `just sim`).
 """
@@ -31,16 +36,17 @@ import structlog
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import ColumnElement, delete, func, or_, select, text
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from gharbasket.platform import files, ops, outbox, tracing
-from gharbasket.platform.db import DbSession
+from gharbasket.platform.db import Base, DbSession
 from gharbasket.platform.errors import ProblemError
 from gharbasket.platform.idempotency import KEY_TTL
-from gharbasket.platform.models import IdempotencyKey, JobRun, OutboxEvent
+from gharbasket.platform.models import AuditEntry, IdempotencyKey, JobRun, OutboxEvent
 from gharbasket.platform.operator import require_operator
 from gharbasket.platform.settings import Settings, get_settings
 from gharbasket.platform.valkey import Valkey
@@ -185,6 +191,35 @@ async def _run(
     return run
 
 
+# --- retention purges -------------------------------------------------------------------------
+
+PURGE_BATCH = 5_000
+PURGE_MAX_BATCHES = 20  # 100,000 rows a run at most; the next run carries on
+
+
+async def delete_in_batches(
+    session: AsyncSession,
+    model: type[Base],
+    *where: ColumnElement[bool],
+) -> tuple[int, bool]:
+    """Delete `model`'s rows matching `where`, at most PURGE_BATCH per statement, committing after
+    each, for at most PURGE_MAX_BATCHES statements: (rows deleted, whether more may be left).
+    The first commit ends the job's transaction and with it its advisory lock, so this is only
+    for idempotent purges, where two runs at once delete nothing twice. Each module purges only
+    its own tables."""
+    (key,) = sa_inspect(model).primary_key
+    batch, deleted = PURGE_BATCH, 0
+    for _ in range(PURGE_MAX_BATCHES):
+        chosen = select(key).where(*where).limit(batch)
+        result = await session.execute(delete(model).where(key.in_(chosen)).returning(key))
+        gone = len(result.all())
+        await session.commit()
+        deleted += gone
+        if gone < batch:
+            return deleted, False
+    return deleted, True
+
+
 # --- the platform's own jobs (M0 §6) ----------------------------------------------------------
 
 
@@ -207,6 +242,19 @@ async def cleanup_idempotency_keys(ctx: JobContext) -> dict[str, Any]:
         .returning(IdempotencyKey.key)
     )
     return {"deleted": len(deleted.all())}
+
+
+# The privacy notice's 3 years (handbook 13 §13.5); the audit log's trigger allows the same.
+AUDIT_RETENTION = text("interval '3 years'")
+
+
+@job("purge_audit_log", "Delete audit log entries older than 3 years, in batches")
+async def purge_audit_log(ctx: JobContext) -> dict[str, Any]:
+    # The trigger lets a row go only when it is 3 years older than the transaction's now(), so a
+    # scheduled_for later than now (a run started by hand for a future time) still cuts at now.
+    cutoff = func.least(ctx.scheduled_for, func.now()) - AUDIT_RETENTION
+    deleted, more = await delete_in_batches(ctx.session, AuditEntry, AuditEntry.at < cutoff)
+    return {"deleted": deleted, "more": more}
 
 
 @job(

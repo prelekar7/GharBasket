@@ -1,6 +1,6 @@
 # Privacy Notice
 
-**Effective date:** 1 December 2026 · **Notice version:** v1
+**Effective date:** 1 December 2026 · **Last updated:** 1 December 2026 · **Notice version:** v1
 
 This notice explains what personal data GharBasket collects, why, who we share it with, how long we keep it, and your rights under India's **Digital Personal Data Protection Act, 2023** (DPDP Act).
 
@@ -28,7 +28,7 @@ GharBasket is in an early test with a few housing societies. Payments are real, 
 **Your orders and week**
 - Your weekly boxes, edits, skips and approvals, tiffin bookings, and the taps you give after delivery ("ran out", "wasted", "just right").
 - Problems you report, with your note and photos.
-- Delivery records: status, times, how the delivery was proved (QR scan, delivery code or photo), and the door photo if one was taken.
+- Delivery records: status, times, how the delivery was proved (QR scan, delivery code or photo), and the door photo if one was taken. A door photo shows the delivered bag at your door. It is taken by the rider or Society Captain only when the delivery is proved by photo instead of a scan or your delivery code, and it can show the part of your doorway that is in the frame.
 - Tiffin ratings you give.
 
 **Money**
@@ -36,7 +36,7 @@ GharBasket is in an early test with a few housing societies. Payments are real, 
 - Razorpay payment IDs and amounts. **We never see your full card number or UPI PIN.** Razorpay's payment messages to us can include the phone number, email and UPI ID used to pay.
 
 **Community**
-- Referrals you make or join with, donations you schedule (items and pickup details), donation photos, and your Kindness points.
+- Referrals you make or join with, donations you schedule (items and pickup details), donation photos (photos of the items, not of people), and your Kindness points.
 
 **Messages and chat**
 - Messages we send you in the app, by push notification and (if you turn it on) on WhatsApp, and whether they were delivered.
@@ -46,10 +46,12 @@ GharBasket is in an early test with a few housing societies. Payments are real, 
 **Technical data**
 - Your internet address, used to limit repeated requests and keep the service safe.
 - Error and performance records. These do not contain your name, phone number, address or account ID.
+- **Map tiles.** Some screens show a map: the live van map on your order screen, the map where you place a pin to ask us to add your society, the rider's route map, and the maps in our staff console. Your device downloads the map pictures (tiles) directly from **OpenFreeMap**. Like any server your device connects to, OpenFreeMap sees your internet address and which area of the map you are viewing, which can be near your society. We send no name, phone number, account ID or order details with these requests. OpenFreeMap states that it does not use cookies or tracking technologies and that its access logs do not contain IP addresses by default.
+- **Code scanner (partners on the Android app).** Society Captains, riders and packers scan the QR codes on bags and kitchen pickups with Google's code scanner, part of **Google ML Kit** and run by Google Play services on the phone. The camera image is processed on the phone, and our app receives only the text of the code, not the picture. Google states that it does not store the scan result or the image data. Google also says that ML Kit collects technical diagnostics and usage statistics from the phone (such as device model and Android version, our app's name and version, performance figures, and an identifier for the installation that is not meant to identify you). The first time it is used, the phone downloads the scanner module from Google. The scanner does not need camera permission for our app. Customers do not use this scanner, and anyone can type the code instead.
 
 **We do not collect:** Aadhaar numbers or Aadhaar images, or KYC documents from customers. We do not collect data directly from children; only the adult account holder enters family members' age bands.
 
-**If you are a partner** (Society Captain, home kitchen, rider or packer), we also collect what we need to verify and pay you: a **masked** ID reference, PAN, bank account details (checked with a small test deposit), FSSAI registration and kitchen address and photos for kitchens, a driving licence and vehicle details for riders, training results, and your earnings. KYC numbers are stored encrypted, and only a masked value is shown. For riders, we record **location only while a delivery route is in progress**.
+**If you are a partner** (Society Captain, home kitchen, rider or packer), we also collect what we need to verify and pay you: a **masked** ID reference, PAN, bank account details (checked with a small test deposit), FSSAI registration and kitchen address and photos for kitchens, a driving licence and vehicle details for riders, training results, and your earnings. KYC numbers are stored encrypted, and only a masked value is shown. For riders, we record **location only while a delivery route is in progress**. Partners and staff also take photos for the job: a rider or Society Captain may photograph the crates at a handover when a code is not possible, and an NGO coordinator or hub staff member records each hand-off of donated items, food or meals to an NGO with 1 to 3 photos (up to 3 more when the NGO confirms) of the goods and the hand-over. These must not show the faces of the people who receive help.
 
 ## 2. Why we use it
 
@@ -79,6 +81,7 @@ We also use data to keep the service secure, to prevent misuse and fraud, to kee
 **People who help deliver**
 - **Your Society Captain** sees the tower and flat on your bag, only for her own society's orders of today and yesterday. She does not see your name or phone number.
 - **Riders** see the society location for their route.
+- **Photos** are in private storage and are opened only through links that expire after 5 minutes. Your door photo can be seen by you and by our hub staff. A photo of a problem you reported can be seen by our hub staff and admins. Donation photos are seen by our hub staff when they check the donation. Hand-off photos are seen by our hub staff, admins and the coordinators of the NGO concerned, and they do not show your name or flat. We log each time a staff member or NGO opens a hand-off or problem photo.
 - **Our hub team** may see your name and phone number to call you back about a problem you reported. Each such look is logged.
 - Captains' phone numbers and flats are never shown to customers.
 
@@ -91,6 +94,8 @@ We also use data to keep the service secure, to prevent misuse and fraud, to kee
 | Render | Runs our servers (API and machine-learning service) | Singapore |
 | Neon | Hosts our database | Singapore |
 | Cloudflare (R2) | Stores photos, documents, data exports and database backups, in private storage | Asia-Pacific (Cloudflare's APAC region) |
+| OpenFreeMap (Hyperknot Software Kft.) | Serves the map tiles that your device downloads. It sees your internet address and the map area you view; no account data is sent | The operator is based in Hungary; OpenFreeMap says it may use Cloudflare's network, so tiles can be served from many countries |
+| Google (ML Kit code scanner, Google Play services) | Scans QR codes on the phone for partners on Android; Google receives technical diagnostics about the scanner (section 1) | On the phone; diagnostics go to Google, which does not state a country |
 | Vercel | Hosts our website and web app | Pages are served from Mumbai, India for visitors in India. The staff console's server runs in Washington, D.C., United States |
 | GitHub | Runs scheduled tasks and makes the database backup copy | United States and other countries |
 | Anthropic (Claude) | Reads chat assistant messages (after personal details are removed) to understand what you asked | Stored in the United States; may be processed in the United States, Europe, Asia or Australia |
@@ -105,7 +110,7 @@ The machine-learning service that plans meals and routes does not receive your n
 
 - Our database and servers are in **Singapore** (Neon and Render).
 - Payment data stays in **India** (Razorpay).
-- Some providers in section 4 process data in other countries, mainly the **United States**: sign-in OTPs (Google Firebase), the staff console's server (Vercel), scheduled tasks and the backup copy (GitHub), and the chat assistant (Anthropic, after personal details are removed).
+- Some providers in section 4 process data in other countries, mainly the **United States**: sign-in OTPs (Google Firebase), the staff console's server (Vercel), scheduled tasks and the backup copy (GitHub), and the chat assistant (Anthropic, after personal details are removed). Map tiles (OpenFreeMap) and the partner scanner's diagnostics (Google) go straight from your phone to those providers, not through our servers.
 - The DPDP Act allows personal data to be processed outside India, except in countries the Government of India restricts. We do not send personal data to a restricted country, and we will update this section if the Government restricts one we use.
 
 ## 6. How long we keep it
@@ -113,11 +118,14 @@ The machine-learning service that plans meals and routes does not receive your n
 | Data | How long |
 |---|---|
 | Your account, household, address, consents | Until you delete your account (then see section 7) |
-| Delivery and door photos | 90 days after the delivery |
+| Door photos and handover photos (proof of delivery) | 90 days after the delivery date. A photo sent together with a scan or a code is not kept |
 | Photos of reported problems | 90 days after the problem is resolved |
+| Donation photos | 90 days after the pickup, or after the donation is cancelled |
+| NGO hand-off photos (proof of what was given) | 3 years after they are recorded, the same as the security audit log. They show goods and the hand-over, not people |
 | Rider location trails (partners) | 90 days |
 | Messages we sent you (inbox, push, WhatsApp records) | 180 days |
-| Razorpay and WhatsApp messages to our servers | 180 days |
+| WhatsApp delivery messages to our servers | 180 days |
+| Razorpay payment messages to our servers | Kept with our payment records; your phone number, email and UPI ID are removed from them when you delete your account (section 7) |
 | Your data export file | 7 days |
 | Security audit log (who did what, without personal details) | 3 years |
 | Kindness points | Expire 365 days after you earn them |
@@ -127,7 +135,7 @@ The machine-learning service that plans meals and routes does not receive your n
 
 ## 7. Deleting your account
 
-You can delete your account in the app (**Profile → Delete my account**). For your safety, we ask for a fresh OTP first.
+You can delete your account in the app: customers go to **Profile → Delete my account**. For your safety, we ask for a fresh OTP first. You can also ask on our page **[Deleting your account](https://gharbasket.co.in/delete-account)**, or by writing to info@ubglobal.in. If you are a partner (Society Captain, home kitchen, rider or packer), use the page or write to us, and we delete your account in the same way.
 
 When you ask:
 1. You are signed out on every device at once.
@@ -146,7 +154,7 @@ After 30 days we delete your personal data from each part of the service. We wai
 Under the DPDP Act you can:
 - **Get a copy of your data:** **Profile → Download my data**. The file is usually ready within 24 hours. The download link is valid for 5 minutes each time you open it, and the file is kept for 7 days. You can ask once a day.
 - **Correct or update your data:** edit your profile, household and address in the app, or write to us.
-- **Erase your data:** delete your account (section 7).
+- **Erase your data:** delete your account (section 7, or [gharbasket.co.in/delete-account](https://gharbasket.co.in/delete-account)).
 - **Withdraw consent:** in the app (section 3).
 - **Nominate someone** to use these rights for you if you die or become unable to: write to the Grievance Officer.
 - **Complain:** write to our Grievance Officer first. If you are not satisfied with the answer, you can complain to the **Data Protection Board of India**.
@@ -182,4 +190,5 @@ Retention: handbook 13 §13.5 (GPS 90 d, webhooks 180 d, audit 3 y); M0 §3.1 fi
 Deletion: M1 §3.5 (fresh OTP, sign-out, M3 ends subscription, wallet close, M11 stops, 30-day grace, keep account, purge preconditions, what is kept, webhook redaction); handbook 13 §13.6.
 Rights: handbook 13 §13.6; DPDP Act ss. 11–14 (nomination, Board) — legal text for the reviewer, nomination handling not specified.
 Security: handbook 13 §13.4–§13.5, §13.11; M0 §3.1 photo metadata. Breach: handbook 13 §13.6, runbook dpdp-breach.md.
+Added 1 Dec 2026 (Google Play data safety answers): Map tiles: frontend/mobile/src/components/PinMap.jsx:6, TrackMap.jsx:5, features/logistics/RouteMap.jsx:8, frontend/packages/ui/src/console/mapShared.jsx:5 (tiles.openfreemap.org); used on routes onboarding/request.jsx, orders_.$orderId.track.jsx, rider/index.jsx and the console routes, societies and hubs pages. OpenFreeMap statements: https://openfreemap.org/privacy/ (checked 2026-12-01: no cookies or tracking; access logs without IP addresses by default; may use Cloudflare as CDN; operator in Hungary). Scanner: frontend/mobile/src/shared/native/scanner.js (scan() of @capacitor-mlkit/barcode-scanning 8.2.1 = Google's code scanner in Play services, ADR-0034, AndroidManifest `barcode_ui`, no CAMERA permission); used by ScanField in captain/scan, captain/flats.index, rider/pickups, packing/ReturnedBag. Google statements: https://developers.google.com/ml-kit/code-scanner ("All image processing occurs on the device and Google doesn't store the results or image data") and https://developers.google.com/ml-kit/android-data-disclosure (device info, app package and version, identifiers, performance metrics). Photo retention as built: logistics/handover.py:42 (PHOTO_KEPT 90 days after delivery date), orders/issues.py:35 and :160 (90 days after resolved), community/donations.py:32 (90 days after pickup or cancel), community/handoffs.py:45 (3 years + 1 day, from recording). Who sees photos: M7 Privacy, M4 §3.6, M9 §3.4–§3.5, ngo_router.py (5-minute links, audit-logged), orders/router.py:722. In-app deletion exists only in the customer Profile (frontend/mobile/src/routes/_auth/_customer/profile.jsx). WhatsApp webhook events purged at 180 days (notifications/jobs.py:12, :50); no purge job exists for Razorpay webhook payloads (billing.payment_webhooks).
 -->

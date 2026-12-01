@@ -6,7 +6,7 @@ import { AUTOPAY } from "@/lib/features.js";
 /**
  * One line of the wallet ledger, signed (+ into the wallet). `kind` may be one the app doesn't know
  * yet: show a generic label for it. `ref` says what caused the entry.
- * @typedef {{ id: string, kind: "topup" | "topup_bonus" | "box_debit" | "refund" | "adjustment" | "refund_to_source" | "refund_to_source_failed",
+ * @typedef {{ id: string, kind: "topup" | "topup_bonus" | "box_debit" | "refund" | "adjustment" | "refund_to_source" | "refund_to_source_failed" | "test_mode_closed",
  *   amount_paise: number, at: string,
  *   ref: { type: "topup", id: string } | { type: "refund", id: string } | { type: "order", id: string, delivery_date: string | null } | null }} Entry
  * `cap_paise` is the most the wallet can hold; `topup_room_paise` what can be added right now;

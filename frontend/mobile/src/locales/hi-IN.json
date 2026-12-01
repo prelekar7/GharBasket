@@ -736,6 +736,7 @@
       "refund_to_source_failed": "बैंक में वापसी नहीं हो सकी, वॉलेट में लौटा · {date}",
       "topup_bonus": "बोनस · {date}",
       "adjustment": "सुधार · {date}",
+      "test_mode_closed": "लॉन्च पर टेस्ट पैसे हटाए गए · {date}",
       "generic": "वॉलेट एंट्री · {date}",
       "boxNoDate": "बॉक्स का भुगतान · {date}"
     },

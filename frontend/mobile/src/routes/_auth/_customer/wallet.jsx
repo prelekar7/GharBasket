@@ -22,7 +22,7 @@ import { useKindness, useWallet } from "@/features/billing/queries.js";
 import { RefundBalance } from "@/features/billing/RefundBalance.jsx";
 import { useTopUp } from "@/features/billing/useTopUp.jsx";
 import { shortDate, weekdayOf } from "@/features/subscriptions/format.js";
-import { useCurrentCycle } from "@/features/subscriptions/queries.js";
+import { awaitsPayment, useCurrentCycle } from "@/features/subscriptions/queries.js";
 import { AUTOPAY } from "@/lib/features.js";
 
 const QUICK_RUPEES = [500, 1000, 2000];
@@ -60,7 +60,7 @@ function Wallet() {
   const room = wallet.data.topup_room_paise;
   const overCap = amountPaise > room;
   const quick = QUICK_RUPEES.filter((r) => r * 100 <= room);
-  const nextBox = cycle && cycle.status !== "skipped" ? cycle : null;
+  const nextBox = awaitsPayment(cycle) ? cycle : null;
   const day = (/** @type {string} */ iso) =>
     `${t(`days.short.d${weekdayOf(iso)}`)} ${shortDate(iso, lang)}`;
 

@@ -78,6 +78,12 @@ jobs:
     ist: "04:03 daily"
     why: M0 §6 daily 04:03 IST
 
+  - name: purge_audit_log
+    runner: actions
+    cron: "33 22 * * *"
+    ist: "04:03 daily"
+    why: handbook 13 §13.5 the audit log is kept 3 years; shares the 04:03 wake of cleanup_idempotency_keys (no Neon wake of its own)
+
   - name: sweep_uploads
     runner: actions
     cron: "43 22 * * *"
@@ -189,6 +195,12 @@ jobs:
     cron: "3 19 * * *"
     ist: "00:33 daily"
     why: M5 daily
+
+  - name: purge_payment_webhooks
+    runner: actions
+    cron: "3 23 * * *"
+    ist: "04:33 daily"
+    why: handbook 13 §13.5 webhook payloads are kept 180 days; shares the 04:33 wake of purge_notifications, which drops WhatsApp's webhooks at the same age (no Neon wake of its own)
 
   - name: recognise_delivered_revenue
     runner: manual

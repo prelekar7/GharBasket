@@ -12,7 +12,7 @@ import {
 
 const CONTENT = join(import.meta.dirname, "..", "content", "legal");
 const DOCS = join(import.meta.dirname, "..", "..", "..", "docs", "legal");
-const FILES = ["terms.md", "refunds.md", "contact.md", "privacy.md"];
+const FILES = ["terms.md", "refunds.md", "contact.md", "privacy.md", "delete-account.md"];
 
 test("the console's copies are the reviewed drafts in docs/legal, unchanged", () => {
   for (const file of FILES)
