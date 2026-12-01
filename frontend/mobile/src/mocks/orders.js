@@ -345,7 +345,9 @@ export function bookTiffin(date, portions, key, lang) {
   return { order: tiffinOrderOut(order, lang) };
 }
 
-const ISSUE_KINDS = ["missing", "damaged", "late", "other"];
+const ISSUE_KINDS = ["missing", "damaged", "quality", "wrong_item", "late", "other"];
+/** Item problems must name the items (M4 §3.2, orders.issue_items_required). */
+const LINE_KINDS = ["missing", "damaged", "quality", "wrong_item"];
 /** @type {Record<string, any>} */
 const issuesByKey = {};
 
@@ -471,21 +473,35 @@ export const orderHandlers = [
     return HttpResponse.json({ order_id: id, ...out }, { status: 201 });
   }),
 
-  // Our proposal (not yet in M4): a delivery problem the hub calls back about.
+  // A delivery problem (M4 §3.2): item problems name the items; the hub calls back. The mock never
+  // auto-credits, so every problem stays open for the hub.
   http.post("*/v1/orders/:id/issues", async ({ request, params }) => {
     const key = request.headers.get("idempotency-key");
     if (!key)
       return problem(400, "request.idempotency_key_required", "Idempotency-Key header is required");
     if (issuesByKey[key]) return HttpResponse.json(issuesByKey[key], { status: 201 });
-    const body = /** @type {{ kind?: string, note?: string }} */ (await request.json());
+    const body =
+      /** @type {{ kind?: string, items?: { product_id: string, qty: number }[], note?: string, photo_keys?: string[] }} */ (
+        await request.json()
+      );
     if (!ISSUE_KINDS.includes(body.kind ?? ""))
-      return problem(422, "orders.invalid_issue", "Pick what went wrong");
+      return problem(422, "orders.issue_kind_invalid", "Unknown kind of problem.");
+    if (LINE_KINDS.includes(body.kind ?? "") && !body.items?.length)
+      return problem(422, "orders.issue_items_required", "Say which items had the problem.");
     issuesByKey[key] = {
-      id: `iss-${Object.keys(issuesByKey).length + 1}`,
+      id: `0199c0ff-0000-7000-8000-${String(Object.keys(issuesByKey).length + 1).padStart(12, "0")}`,
       order_id: params.id,
       kind: body.kind,
       status: "open",
+      items: [],
+      amount_paise: 0,
+      credit_paise: 0,
+      note: body.note ?? null,
+      photo_count: body.photo_keys?.length ?? 0,
+      resolution: null,
       callback_within_minutes: 120,
+      open_reason: "triage",
+      created_at: new Date().toISOString(),
     };
     return HttpResponse.json(issuesByKey[key], { status: 201 });
   }),

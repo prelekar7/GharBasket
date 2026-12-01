@@ -133,22 +133,32 @@ export function useRating(id) {
 }
 
 /**
- * Tell the hub something went wrong with a delivery (POST /v1/orders/{id}/issues, M4 §3.2).
- * One Idempotency-Key per order and problem (keyed by both), so a retry never files it twice and
- * reporting on another order never reuses the first order's key.
+ * @typedef {{ kind: string, items?: { product_id: string, qty: number }[], note?: string,
+ *   photo_keys?: string[] }} IssueIn
+ * @typedef {{ id: string, order_id: string, kind: string, status: "open" | "credited" | "rejected",
+ *   credit_paise: number, callback_within_minutes: number | null }} Issue
+ */
+
+/**
+ * Tell the hub something went wrong with a delivery (POST /v1/orders/{id}/issues, M4 §3.2). Item
+ * problems (missing, damaged, quality, wrong_item) must name the items. One Idempotency-Key per
+ * order and body: a retry of the same report (the same photos keep their keys, lib/upload.js
+ * uploadOnce) replays the first answer and never files it twice, while a changed report is new.
  * @param {string | undefined} orderId
  */
 export function useReportIssue(orderId) {
   const keys = useRef(/** @type {Record<string, string>} */ ({}));
   return useMutation({
-    mutationFn: (/** @type {string} */ kind) => {
-      const slot = `${orderId}:${kind}`;
+    mutationFn: (/** @type {IssueIn} */ body) => {
+      const slot = `${orderId}:${JSON.stringify(body)}`;
       keys.current[slot] ??= crypto.randomUUID();
-      return request(`/v1/orders/${orderId}/issues`, {
-        method: "POST",
-        body: { kind },
-        headers: { "idempotency-key": keys.current[slot] },
-      });
+      return /** @type {Promise<Issue>} */ (
+        request(`/v1/orders/${orderId}/issues`, {
+          method: "POST",
+          body,
+          headers: { "idempotency-key": keys.current[slot] },
+        })
+      );
     },
   });
 }
