@@ -12,6 +12,9 @@
 Razorpay is unavailable its billing run is kept `failed` and the job run fails too, so the `ops`
 alert hears of it (ADR-0033).
 
+`purge_payment_webhooks` (daily 04:33 IST) deletes stored Razorpay webhooks older than 180 days
+(handbook 13 §13.5), in batches.
+
 Ops probes (M0 §6.1): `billing.webhook_backlog`, `billing.reconciliation_open`,
 `billing.refunds_stuck` and `billing.live_mode_mixed` (§3.10).
 
@@ -62,7 +65,7 @@ from gharbasket.modules.billing.models import (
 from gharbasket.modules.billing.razorpay import RazorpayClient
 from gharbasket.platform import ops
 from gharbasket.platform.errors import ProblemError
-from gharbasket.platform.jobs import JobContext, ProblemsFoundError, job
+from gharbasket.platform.jobs import JobContext, ProblemsFoundError, delete_in_batches, job
 from gharbasket.platform.models import OutboxEvent
 from gharbasket.platform.outbox import subscribe
 from gharbasket.platform.pdf import rupees
@@ -166,6 +169,22 @@ async def reconcile_payments(ctx: JobContext) -> dict[str, Any]:
         await ctx.session.commit()
         raise ProblemsFoundError(["Razorpay is unavailable; nothing was compared"])
     return summary
+
+
+# --- retention (handbook 13 §13.5) --------------------------------------------------------------
+
+WEBHOOK_RETENTION = timedelta(days=180)
+
+
+@job("purge_payment_webhooks", "Delete stored payment webhooks older than 180 days, in batches")
+async def purge_payment_webhooks(ctx: JobContext) -> dict[str, Any]:
+    # Nothing refers to a stored webhook (no foreign key; reconciliation asks Razorpay), so the
+    # whole row goes. Razorpay retries a delivery for 24 hours, so its event id is long unneeded.
+    cutoff = ctx.scheduled_for - WEBHOOK_RETENTION
+    deleted, more = await delete_in_batches(
+        ctx.session, PaymentWebhook, PaymentWebhook.received_at < cutoff
+    )
+    return {"deleted": deleted, "more": more}
 
 
 # --- ops probes (M0 §6.1, spec §3.4) ------------------------------------------------------------
