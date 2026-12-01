@@ -4,9 +4,12 @@ import { Badge, Button, Dialog, EmptyState, Select, TextField, toast } from "@gh
 import { parseAsString, useQueryState } from "nuqs";
 import { useRef, useState, useTransition } from "react";
 import { PageHead, TABLE, TD, TD_ACT, TH } from "@/components/admin/Page.jsx";
+import { deletionBody, supportReply, VERIFIED_BY_OPTIONS } from "@/lib/account-deletion.js";
 import { formatPhone, lastSeenLabel, maskPhone, tenDigits } from "@/lib/admin/format.js";
+import { shortDate } from "@/lib/dates.js";
+import { formatRupees } from "@/lib/money.js";
 import { initialsOf } from "@/lib/session.js";
-import { grantRole, removeRole } from "./actions.js";
+import { grantRole, removeRole, scheduleDeletion } from "./actions.js";
 
 /** @typedef {import("@/lib/admin/types.js").AdminUser} AdminUser */
 /** @typedef {import("@/lib/admin/types.js").UserRole} UserRole */
@@ -385,6 +388,8 @@ function PersonCard({ person, fullPhone, limited, hubs, now, onBack }) {
         Captains, cooks, riders and packers get their roles through Partners and KYC, not here.
       </p>
 
+      {!limited && <DeleteAccount person={person} />}
+
       <Dialog
         title={`Give ${limited ? "this person" : person.name} a staff role?`}
         confirmLabel="Give role"
@@ -422,6 +427,191 @@ function PersonCard({ person, fullPhone, limited, hubs, now, onBack }) {
               : effect(role, hubName)}
           </span>
         </div>
+      </Dialog>
+    </section>
+  );
+}
+
+/**
+ * "Delete this account", for someone who asked support because they cannot use the app (M1 §3.5). The same
+ * deletion as the app's, without the OTP: the admin records how support checked the request came from the
+ * person's own number. The app can't tell them (every device is signed out), so the page gives a reply to send.
+ * @param {{ person: AdminUser }} props
+ */
+function DeleteAccount({ person }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [verifiedBy, setVerifiedBy] = useState("");
+  const [note, setNote] = useState("");
+  const [errors, setErrors] = useState(/** @type {Record<string, string>} */ ({}));
+  const [confirming, setConfirming] = useState(false);
+  const [refusal, setRefusal] = useState(
+    /** @type {{ message: string, duties: string[] } | null} */ (null),
+  );
+  const [scheduled, setScheduled] = useState(
+    /** @type {import("./actions.js").DeletionScheduled | null} */ (null),
+  );
+  const [pending, run] = useTransition();
+  const key = useRef(/** @type {string | null} */ (null));
+  const hasStaffRole = person.roles.some((r) => STAFF.includes(r.role));
+
+  /** Any change to the request is another request, so it needs another key. @param {(v: string) => void} set */
+  const edit = (set) => (/** @type {string} */ v) => {
+    key.current = null;
+    set(v);
+  };
+
+  function review() {
+    const made = deletionBody({ reason, verifiedBy, note });
+    setRefusal(null);
+    if ("error" in made) return setErrors(made.error);
+    setErrors({});
+    setConfirming(true);
+  }
+
+  function confirm() {
+    const made = deletionBody({ reason, verifiedBy, note });
+    if (!("body" in made)) return;
+    run(async () => {
+      key.current ??= crypto.randomUUID();
+      const result = await scheduleDeletion(key.current, person.id, made.body);
+      if (!result.ok) return setRefusal(result);
+      setScheduled(result.data);
+    });
+  }
+
+  if (scheduled) {
+    const reply = supportReply(scheduled);
+    return (
+      <section
+        aria-label="Account deletion"
+        className="flex flex-col gap-2 border-t border-line pt-4"
+      >
+        <h3 className="font-bold">Deletion scheduled</h3>
+        <p role="status" className="text-sm leading-5">
+          {person.name}’s account will be deleted on {shortDate(scheduled.purge_on)}. They are
+          signed out on every device.
+          {scheduled.wallet_refund &&
+            ` ${formatRupees(scheduled.wallet_refund.amount_paise)} is on its way back to their payment source.`}
+        </p>
+        <p className="text-sm leading-5 text-fg-secondary">
+          The app can’t tell them, so reply to their email with this:
+        </p>
+        <blockquote className="rounded-md border border-line bg-surface px-3.5 py-3 text-sm leading-5">
+          {reply}
+        </blockquote>
+        <Button
+          className="self-start"
+          onPress={() =>
+            void navigator.clipboard.writeText(reply).then(
+              () => toast("Reply copied"),
+              () => toast("Couldn’t copy; select the text instead"),
+            )
+          }
+        >
+          Copy reply
+        </Button>
+      </section>
+    );
+  }
+
+  if (person.status === "deleting")
+    return (
+      <p className="border-t border-line pt-4 text-sm leading-5 text-fg-secondary">
+        This account is being deleted. They can keep it by signing in within 30 days of the request
+        and choosing Keep my account.
+      </p>
+    );
+  if (person.status && person.status !== "active") return null;
+
+  return (
+    <section
+      aria-label="Account deletion"
+      className="flex flex-col gap-3 border-t border-line pt-4"
+    >
+      {!open ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-prose text-sm leading-5 text-fg-secondary">
+            {hasStaffRole
+              ? "To delete this account on their request, remove their staff roles first."
+              : "Someone who can’t use the app can ask us to delete their account. Do it here once you have checked the request came from their number."}
+          </p>
+          {!hasStaffRole && (
+            <Button variant="danger" onPress={() => setOpen(true)}>
+              Delete this account
+            </Button>
+          )}
+        </div>
+      ) : (
+        <>
+          <h3 className="font-bold">Delete this account on their request</h3>
+          <p className="max-w-prose text-sm leading-5 text-fg-secondary">
+            Call the number on this card (or have them message from it) and check they asked. Never
+            ask for an OTP or UPI PIN.
+          </p>
+          <TextField
+            label="Where the request came from"
+            description="The ticket or the date of the email. No phone numbers or email addresses."
+            value={reason}
+            onChange={edit(setReason)}
+            isInvalid={!!errors.reason}
+            errorMessage={errors.reason}
+            className="max-w-120"
+          />
+          <Select
+            label="How you checked it was them"
+            options={VERIFIED_BY_OPTIONS}
+            value={verifiedBy}
+            onChange={edit(setVerifiedBy)}
+            placeholder="Choose one"
+            error={errors.verifiedBy}
+          />
+          <TextField
+            label="Note (optional)"
+            value={note}
+            onChange={edit(setNote)}
+            isInvalid={!!errors.note}
+            errorMessage={errors.note}
+            className="max-w-120"
+          />
+          {refusal && (
+            <div
+              role="alert"
+              className="rounded-md border border-danger bg-surface px-3.5 py-3 text-sm leading-5"
+            >
+              <p>{refusal.message}</p>
+              {refusal.duties.length > 0 && (
+                <ul className="mt-1 list-disc pl-5">
+                  {refusal.duties.map((d) => (
+                    <li key={d}>{d}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="danger" onPress={review} isDisabled={pending}>
+              Delete this account
+            </Button>
+            <Button variant="quiet" onPress={() => setOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      )}
+
+      <Dialog
+        title={`Delete ${person.name}’s account?`}
+        confirmLabel="Delete account"
+        cancelLabel="Cancel"
+        tone="danger"
+        isOpen={confirming}
+        onOpenChange={setConfirming}
+        onConfirm={confirm}
+      >
+        They are signed out on every device now, and their wallet balance goes back to where they
+        paid from. The account is deleted after 30 days unless they sign in and choose Keep my
+        account.
       </Dialog>
     </section>
   );

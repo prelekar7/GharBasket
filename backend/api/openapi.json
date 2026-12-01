@@ -187,6 +187,96 @@
         "title": "AddressUpdate",
         "type": "object"
       },
+      "AdminDeletionIn": {
+        "additionalProperties": false,
+        "description": "`POST /v1/admin/users/{id}/deletion`: why, and how support checked it was the person.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "description": "Where the request came from, e.g. a ticket reference; no phone or email",
+            "examples": [
+              "Email request of 1 Dec, ticket 4412"
+            ],
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Reason",
+            "type": "string"
+          },
+          "verified_by": {
+            "description": "How support checked the request came from the account's own number",
+            "enum": [
+              "call_to_registered_number",
+              "message_from_registered_number",
+              "in_person_with_phone"
+            ],
+            "title": "Verified By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "verified_by"
+        ],
+        "title": "AdminDeletionIn",
+        "type": "object"
+      },
+      "AdminDeletionOut": {
+        "description": "The scheduled deletion of another person's account; they keep it by signing in before\n`purge_on` and choosing \"Keep my account\".",
+        "properties": {
+          "purge_on": {
+            "description": "IST date, 30 days after the request",
+            "format": "date",
+            "title": "Purge On",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "status": {
+            "const": "scheduled",
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "wallet_refund": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WalletRefundOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The wallet balance on its way back to the original payment source"
+          }
+        },
+        "required": [
+          "status",
+          "requested_at",
+          "purge_on",
+          "wallet_refund",
+          "user_id"
+        ],
+        "title": "AdminDeletionOut",
+        "type": "object"
+      },
       "AdminFestival": {
         "properties": {
           "code": {
@@ -40522,6 +40612,149 @@
           }
         ],
         "summary": "Admin: find a user by phone or name, list the staff or the pending grants (audit-logged)",
+        "tags": [
+          "identity",
+          "identity"
+        ]
+      }
+    },
+    "/v1/admin/users/{user_id}/deletion": {
+      "post": {
+        "description": "For someone who cannot use the app and asked support (spec §3.5, staff-assisted). The same deletion as DELETE /v1/me: every device is signed out, the wallet is refunded to its source in this transaction, and the account is purged after 30 days unless the person signs in and chooses Keep my account. No OTP: the admin records how support checked the request came from the account's number. The app cannot tell the person (their devices are signed out), so support answers them where they asked.",
+        "operationId": "schedule_deletion_v1_admin_users__user_id__deletion_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-active-role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Active-Role"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDeletionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDeletionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "http.400: the body cannot be read"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "auth.invalid_token"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "auth.forbidden, auth.role_not_granted, identity.not_admin (the admin role was removed)"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "identity.user_not_found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "identity.staff_account (with roles): remove the staff roles first; identity.deletion_blocked_open_duties (with duties: [{kind, count}], kind one of rider_route, captain_bags, kitchen_tiffins, packing); identity.deletion_already_scheduled (with requested_at, purge_on); identity.account_blocked"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "request.invalid (a phone number or email in reason or note)"
+          }
+        },
+        "security": [
+          {
+            "AccessToken": []
+          }
+        ],
+        "summary": "Admin: schedule a person's account deletion on their verified request (Idempotency-Key required; audit-logged)",
         "tags": [
           "identity",
           "identity"

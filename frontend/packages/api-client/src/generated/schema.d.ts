@@ -800,6 +800,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/users/{user_id}/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin: schedule a person's account deletion on their verified request (Idempotency-Key required; audit-logged)
+         * @description For someone who cannot use the app and asked support (spec §3.5, staff-assisted). The same deletion as DELETE /v1/me: every device is signed out, the wallet is refunded to its source in this transaction, and the account is purged after 30 days unless the person signs in and chooses Keep my account. No OTP: the admin records how support checked the request came from the account's number. The app cannot tell the person (their devices are signed out), so support answers them where they asked.
+         */
+        post: operations["schedule_deletion_v1_admin_users__user_id__deletion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/analytics/ai-health": {
         parameters: {
             query?: never;
@@ -4831,6 +4851,56 @@ export interface components {
             society_id?: string | null;
             /** Tower Id */
             tower_id?: string | null;
+        };
+        /**
+         * AdminDeletionIn
+         * @description `POST /v1/admin/users/{id}/deletion`: why, and how support checked it was the person.
+         */
+        AdminDeletionIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @description Where the request came from, e.g. a ticket reference; no phone or email
+             * @example Email request of 1 Dec, ticket 4412
+             */
+            reason: string;
+            /**
+             * Verified By
+             * @description How support checked the request came from the account's own number
+             * @enum {string}
+             */
+            verified_by: "call_to_registered_number" | "message_from_registered_number" | "in_person_with_phone";
+        };
+        /**
+         * AdminDeletionOut
+         * @description The scheduled deletion of another person's account; they keep it by signing in before
+         *     `purge_on` and choosing "Keep my account".
+         */
+        AdminDeletionOut: {
+            /**
+             * Purge On
+             * Format: date
+             * @description IST date, 30 days after the request
+             */
+            purge_on: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "scheduled";
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** @description The wallet balance on its way back to the original payment source */
+            wallet_refund: components["schemas"]["WalletRefundOut"] | null;
         };
         /** AdminFestival */
         AdminFestival: {
@@ -22852,6 +22922,89 @@ export interface operations {
                 };
             };
             /** @description request.invalid (not exactly one filter, a bad number), request.invalid_cursor */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    schedule_deletion_v1_admin_users__user_id__deletion_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-active-role"?: string | null;
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminDeletionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDeletionOut"];
+                };
+            };
+            /** @description http.400: the body cannot be read */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.invalid_token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description auth.forbidden, auth.role_not_granted, identity.not_admin (the admin role was removed) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description identity.user_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description identity.staff_account (with roles): remove the staff roles first; identity.deletion_blocked_open_duties (with duties: [{kind, count}], kind one of rider_route, captain_bags, kitchen_tiffins, packing); identity.deletion_already_scheduled (with requested_at, purge_on); identity.account_blocked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request.invalid (a phone number or email in reason or note) */
             422: {
                 headers: {
                     [name: string]: unknown;
