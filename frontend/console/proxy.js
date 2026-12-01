@@ -9,6 +9,7 @@ const PUBLIC_EXACT = new Set([
   "/terms",
   "/refund-policy",
   "/contact",
+  "/delete-account",
   "/robots.txt",
   "/sitemap.xml",
   "/not-staff",
