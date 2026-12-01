@@ -10,13 +10,14 @@ import {
   toast,
 } from "@gharbasket/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMandate, useWallet } from "@/features/billing/queries.js";
 import { useSociety } from "@/features/community/queries.js";
 import { flatNumber } from "@/features/identity/address.js";
 import { DeleteAccount } from "@/features/identity/DeleteAccount.jsx";
 import {
+  deleteSearch,
   exportStage,
   fileSize,
   freshExportUrl,
@@ -40,7 +41,10 @@ import { useSession } from "@/lib/session.js";
 
 /** Profile: who you are, senior mode, and the way to everything about your account (design HcProfile, M1). */
 // @ts-expect-error route paths are untyped in JavaScript (router plugin disableTypes)
-export const Route = createFileRoute("/_auth/_customer/profile")({ component: Profile });
+export const Route = createFileRoute("/_auth/_customer/profile")({
+  validateSearch: deleteSearch,
+  component: Profile,
+});
 
 const LANGUAGE_NAMES = { "en-IN": "English", "hi-IN": "हिन्दी", "mr-IN": "मराठी" };
 /** @typedef {"language" | "address" | "devices" | "privacy" | null} SheetName */
@@ -48,6 +52,12 @@ const LANGUAGE_NAMES = { "en-IN": "English", "hi-IN": "हिन्दी", "mr-
 function Profile() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  // `?delete=1` (from the /delete-account link) opens the delete question once; dropping it at
+  // once means Back or a reload does not ask again.
+  const { delete: askDelete } = Route.useSearch();
+  useEffect(() => {
+    if (askDelete) navigate({ to: "/profile", search: {}, replace: true });
+  }, [askDelete, navigate]);
   const lang = /** @type {keyof typeof LANGUAGE_NAMES} */ (i18n.resolvedLanguage ?? "en-IN");
   const { user, roles, signOut } = useSession();
   const household = useMyHousehold();
@@ -422,7 +432,7 @@ function Profile() {
               </Button>
             </>
           )}
-          <DeleteAccount />
+          <DeleteAccount ask={!!askDelete} />
         </div>
       </Sheet>
     </div>
