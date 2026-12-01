@@ -71,7 +71,7 @@ export function PublicFooter({ lang = "en", switchLang = false, wide = false, no
             </a>
           </nav>
         )}
-        <Link href="/download" className="text-link">
+        <Link href="/#get-app" className="text-link">
           {hi ? "ऐप डाउनलोड करें" : "Get the app"}
         </Link>
         <Link href="/privacy" className="text-link">
