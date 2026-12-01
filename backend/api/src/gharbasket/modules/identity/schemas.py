@@ -523,6 +523,54 @@ class AdminUser(BaseModel):
     roles: list[StaffGrant] = Field(description="Every role, the customer one included")
 
 
+# How support checked that a deletion request came from the account's own number (spec §3.5,
+# staff-assisted). Accounts hold no email address, so an email alone proves nothing: support
+# calls the number, gets a reply from it, or sees the person with the phone.
+VerifiedBy = Literal[
+    "call_to_registered_number",
+    "message_from_registered_number",
+    "in_person_with_phone",
+]
+# An Indian mobile number (typed any usual way: +91, a leading 0, spaces or dashes) or an email
+# address: they stay in the support inbox, never in the audit log. A date, time or ticket number
+# passes.
+_CONTACT_DETAIL = re.compile(r"@|(?<!\d)(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\d)", re.ASCII)
+
+
+class AdminDeletionIn(BaseModel):
+    """`POST /v1/admin/users/{id}/deletion`: why, and how support checked it was the person."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(
+        min_length=3,
+        max_length=200,
+        description="Where the request came from, e.g. a ticket reference; no phone or email",
+        examples=["Email request of 1 Dec, ticket 4412"],
+    )
+    verified_by: VerifiedBy = Field(
+        description="How support checked the request came from the account's own number"
+    )
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason", "note")
+    @classmethod
+    def _no_contact_details(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = " ".join(value.split())
+        if _CONTACT_DETAIL.search(value):
+            raise ValueError("leave out phone numbers and email addresses")
+        return value or None
+
+
+class AdminDeletionOut(DeletionOut):
+    """The scheduled deletion of another person's account; they keep it by signing in before
+    `purge_on` and choosing "Keep my account"."""
+
+    user_id: uuid.UUID
+
+
 class PendingGrant(BaseModel):
     """A staff role given to a number that has not signed in yet; it waits up to 30 days."""
 

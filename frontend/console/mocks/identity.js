@@ -35,7 +35,8 @@ const ROLE_SCOPE = /** @type {Record<string, "hub" | "society" | "ngo" | null>} 
  * @typedef {{ id: string, role: string, scope_type: "hub" | "society" | "ngo" | null, scope_id: string | null,
  *   scope_label: string | null, status: "applied" | "kyc_pending" | "verified" | "suspended", given_by: string }} UserRole
  * @typedef {{ id: string, name: string, phone_e164: string, locale: "en-IN" | "hi-IN" | "mr-IN",
- *   last_seen_at: string | null, roles: UserRole[] }} AdminUser
+ *   status?: "active" | "blocked" | "deleting", last_seen_at: string | null, roles: UserRole[] }} AdminUser
+ * `status` is the contract's (the page shows "Delete this account" only for an active person).
  */
 
 const customer = (/** @type {string} */ id) => ({
@@ -171,7 +172,24 @@ const seedUsers = () => [
   },
 ];
 
-const users = () => mockStore("identity.users", seedUsers);
+/** Everyone starts active; a scheduled deletion makes them `deleting` (M1 §3.5). */
+const users = () =>
+  mockStore("identity.users", () =>
+    seedUsers().map((u) => /** @type {AdminUser} */ ({ ...u, status: "active" })),
+  );
+/** Scheduled deletions by user id. */
+const deletions = () =>
+  mockStore(
+    "identity.deletions",
+    () => /** @type {Map<string, { requested_at: string, purge_on: string }>} */ (new Map()),
+  );
+
+/** What a deletion would find still open, per person (M1 §3.5 open duties): Arjun rides today's route. */
+const OPEN_DUTIES = /** @type {Record<string, { kind: string, count: number }[]>} */ ({
+  [mockUuid("b600", 6)]: [{ kind: "rider_route", count: 1 }],
+});
+/** The refundable wallet balance a deletion sends back to its source, per person. */
+const WALLET_PAISE = /** @type {Record<string, number>} */ ({ [mockUuid("b600", 8)]: 41000 });
 
 /** Who is signed in, by role, for "Given by" and the self-removal guard. */
 const ME = {
@@ -315,4 +333,57 @@ export const identityHandlers = [
     user.roles = user.roles.filter((r) => r.id !== role.id);
     return new HttpResponse(null, { status: 204 });
   }),
+
+  // POST /v1/admin/users/{id}/deletion (M1 §3.5 staff-assisted, admin, Idempotency-Key): { reason, verified_by,
+  // note? } → 202 { user_id, status: "scheduled", requested_at, purge_on, wallet_refund }. 409 identity.staff_account
+  // (roles), identity.deletion_blocked_open_duties (duties), identity.deletion_already_scheduled (purge_on),
+  // identity.account_blocked; 404 identity.user_not_found. The body's shape is checked by the contract guard.
+  http.post(
+    "*/v1/admin/users/:id/deletion",
+    ({ request, params }) =>
+      deny(request, ["admin"]) ??
+      idempotent(request, () => {
+        const user = users().find((u) => u.id === params.id);
+        if (!user) return problem(404, "identity.user_not_found", "No account with this id.");
+        if (user.status === "deleting")
+          return problem(
+            409,
+            "identity.deletion_already_scheduled",
+            "This account's deletion is already scheduled.",
+            deletions().get(user.id) ?? {},
+          );
+        if (user.status !== "active")
+          return problem(409, "identity.account_blocked", "This account is blocked.");
+        const staffRoles = [
+          ...new Set(user.roles.filter((r) => STAFF_ROLES.includes(r.role)).map((r) => r.role)),
+        ].sort();
+        if (staffRoles.length)
+          return problem(409, "identity.staff_account", "This account has staff roles.", {
+            roles: staffRoles,
+          });
+        const duties = OPEN_DUTIES[user.id];
+        if (duties)
+          return problem(
+            409,
+            "identity.deletion_blocked_open_duties",
+            "They still have work that others depend on.",
+            { duties },
+          );
+        const now = new Date();
+        const purgeOn = istDay(30, 12, 0).slice(0, 10);
+        user.status = "deleting";
+        deletions().set(user.id, { requested_at: now.toISOString(), purge_on: purgeOn });
+        const paise = WALLET_PAISE[user.id];
+        return HttpResponse.json(
+          {
+            user_id: user.id,
+            status: "scheduled",
+            requested_at: now.toISOString(),
+            purge_on: purgeOn,
+            wallet_refund: paise ? { refund_id: crypto.randomUUID(), amount_paise: paise } : null,
+          },
+          { status: 202 },
+        );
+      }),
+  ),
 ];

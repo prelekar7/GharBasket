@@ -2,7 +2,9 @@
 
 `DELETE /v1/me` marks the account `deleting`, signs out every device, deletes pending data
 exports and publishes `identity.deletion_requested`. A partner who still holds work others depend
-on (a route, bags, tiffins, a bag being packed) is asked to finish or hand it back first. Signing
+on (a route, bags, tiffins, a bag being packed) is asked to finish or hand it back first. For a
+person who cannot use the app, an admin schedules the same deletion from the console
+(`request_by_staff`) once support has checked the request came from the account's number. Signing
 in again within 30 days, confirmed on the app's "Keep my account?" screen, cancels it. After
 that, `purge_deleted_users` (jobs.py) has each module erase its own data; `erase_platform` and
 `erase_identity` below are the last two steps (spec §3.5 order 10 and 11).
@@ -100,19 +102,11 @@ async def household_id_of(session: AsyncSession, user_id: uuid.UUID) -> uuid.UUI
     return await session.scalar(select(Household.id).where(Household.owner_user_id == user_id))
 
 
-async def request(
-    session: AsyncSession,
-    user: User,
-    login: LoginSession,
-    *,
-    now: datetime | None = None,
-    settings: Settings | None = None,
-) -> tuple[Deletion, list[uuid.UUID], billing_api.RefundOut | None]:
-    """Schedule the deletion in the caller's transaction (spec §3.5 steps 1 to 5); returns it,
-    the ids of the sessions it ended (for the Valkey deny-list after the commit) and the wallet
-    refund. Every refusal comes before any money moves: the wallet is closed only once the
-    deletion goes ahead."""
-    at = now or datetime.now(UTC)
+async def _refuse_staff_or_duties(
+    session: AsyncSession, user: User, at: datetime, *, by_staff: bool
+) -> None:
+    """The refusals every deletion shares (spec §3.5): staff roles, then a partner's open work.
+    Both come before any money moves."""
     staff = sorted(
         {
             role
@@ -129,19 +123,38 @@ async def request(
         raise ProblemError(
             409,
             "identity.staff_account",
-            "This account has staff roles. Ask an admin to remove them first.",
+            "This account has staff roles. Remove them on the Users page first."
+            if by_staff
+            else "This account has staff roles. Ask an admin to remove them first.",
             extra={"roles": staff},
         )
-    # Before the OTP check, so she is not asked for a code she cannot use yet.
     duties = await open_duties(session, user.id, at.astimezone(IST).date())
     if duties:
         raise ProblemError(
             409,
             "identity.deletion_blocked_open_duties",
-            "You still have work that others depend on. Finish it or ask your hub manager to "
-            "hand it to someone else, then delete your account.",
+            "They still have work that others depend on. Ask their hub manager to hand it to "
+            "someone else, then try again."
+            if by_staff
+            else "You still have work that others depend on. Finish it or ask your hub manager "
+            "to hand it to someone else, then delete your account.",
             extra={"duties": duties},
         )
+
+
+async def request(
+    session: AsyncSession,
+    user: User,
+    login: LoginSession,
+    *,
+    now: datetime | None = None,
+    settings: Settings | None = None,
+) -> tuple[Deletion, list[uuid.UUID], billing_api.RefundOut | None]:
+    """`DELETE /v1/me`: the person asks for their own account's deletion, with an OTP entered in
+    the last 5 minutes (spec §3.5). Returns what `schedule` returns."""
+    at = now or datetime.now(UTC)
+    # Before the OTP check, so she is not asked for a code she cannot use yet.
+    await _refuse_staff_or_duties(session, user, at, by_staff=False)
     if at - login.auth_time > FRESH_OTP:
         raise ProblemError(
             403,
@@ -149,7 +162,69 @@ async def request(
             "Enter the code sent to your phone again to delete your account.",
             extra={"max_age_s": int(FRESH_OTP.total_seconds())},
         )
+    return await schedule(session, user, at=at, actor_user_id=user.id, settings=settings)
 
+
+async def request_by_staff(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    admin_id: uuid.UUID,
+    audit_after: dict[str, Any],
+    now: datetime | None = None,
+    settings: Settings | None = None,
+) -> tuple[Deletion, list[uuid.UUID], billing_api.RefundOut | None]:
+    """`POST /v1/admin/users/{id}/deletion`: an admin schedules the deletion for a person who
+    asked by email or phone and whose number support checked (spec §3.5, staff-assisted). The
+    same refusals and steps as `request`, without the OTP: the admin vouches for the check, and
+    the audit entry records how it was done. The user row is locked, so two admins (or the
+    person and an admin) cannot both schedule it."""
+    at = now or datetime.now(UTC)
+    try:
+        await service.ensure_still_admin(session, admin_id)
+    except ProblemError as exc:
+        raise ProblemError(
+            403, "identity.not_admin", "Your admin role has been removed. Sign in again."
+        ) from exc
+    user = await session.get(User, user_id, with_for_update=True, populate_existing=True)
+    if user is None:
+        raise ProblemError(404, "identity.user_not_found", "No account with this id.")
+    if user.status == "deleting":
+        scheduled = await pending(session, user.id)
+        raise ProblemError(
+            409,
+            "identity.deletion_already_scheduled",
+            "This account's deletion is already scheduled.",
+            extra={}
+            if scheduled is None
+            else {
+                "requested_at": scheduled.requested_at.isoformat(),
+                "purge_on": scheduled.purge_on.isoformat(),
+            },
+        )
+    if user.status != "active":
+        # "Keep my account" would make a blocked account active again.
+        raise ProblemError(
+            409, "identity.account_blocked", "This account is blocked; it cannot be deleted here."
+        )
+    await _refuse_staff_or_duties(session, user, at, by_staff=True)
+    return await schedule(
+        session, user, at=at, actor_user_id=admin_id, audit_after=audit_after, settings=settings
+    )
+
+
+async def schedule(
+    session: AsyncSession,
+    user: User,
+    *,
+    at: datetime,
+    actor_user_id: uuid.UUID,
+    audit_after: dict[str, Any] | None = None,
+    settings: Settings | None = None,
+) -> tuple[Deletion, list[uuid.UUID], billing_api.RefundOut | None]:
+    """Schedule the deletion in the caller's transaction (spec §3.5 steps 1 to 5), once the
+    refusals passed; returns it, the ids of the sessions it ended (for the Valkey deny-list after
+    the commit) and the wallet refund."""
     purge_on = at.astimezone(IST).date() + GRACE
     # A row from an earlier, cancelled request is reused: user_id is the key.
     values: dict[str, Any] = {
@@ -196,10 +271,11 @@ async def request(
     )
     await audit.record(
         session,
-        actor_user_id=user.id,
+        actor_user_id=actor_user_id,
         action="identity.deletion_requested",
         entity_type="user",
         entity_id=str(user.id),
+        after=audit_after,
     )
     await session.flush()
     deletion = await session.get(Deletion, user.id, populate_existing=True)

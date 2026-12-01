@@ -39,6 +39,7 @@ Who the user is and what household they belong to: phone-OTP login exchange, ses
 | POST | `/v1/me/data-export` | Authenticated | One per user per IST day | Ask for a copy of your data; 202, built in the background (§3.3) |
 | GET | `/v1/me/data-export` | Authenticated | — | Status of the latest export and, when ready, a 5-minute download link; the notification comes after M11 |
 | DELETE | `/v1/me` | Authenticated (not staff, no open partner duties), OTP within the last 5 minutes | Naturally idempotent | Schedules the account's deletion after a 30-day grace period and refunds the wallet; signing in again cancels it once the app has asked "Keep my account?" (§3.5) |
+| POST | `/v1/admin/users/{id}/deletion` | admin | Required | Schedules another person's account deletion on their verified request (the same deletion as `DELETE /v1/me`, without the OTP); audit-logged (§3.5, staff-assisted) |
 | POST | `/v1/admin/user-roles` | admin | Required | Grant staff roles; a phone with no account gets a pending grant (§3.6) |
 | GET | `/v1/admin/users?phone=\|q=\|staff=\|pending=` | admin | — | User lookup and the staff list; audit-logged (§3.6) |
 | DELETE | `/v1/admin/user-roles/{id}` | admin | — | Revoke a staff grant or cancel a pending one; audit-logged (§3.6) |
@@ -360,6 +361,29 @@ Any of these is 409 `identity.deletion_blocked_open_duties` with the list. Money
 
 There is no separate "cancel deletion" endpoint: signing in, confirmed on the "Keep my account?" screen, is the proof of the phone that the copy asks for.
 
+**Staff-assisted deletion** (drafted and built 2026-12-01). The public page `docs/legal/delete-account.md` tells someone who cannot use the app to email info@ubglobal.in with their name and number. Support checks that the request comes from the owner of that number, and an admin then schedules the deletion from the console's Users page:
+
+```
+POST /v1/admin/users/{user_id}/deletion      admin (users:delete); Idempotency-Key required
+  body { "reason": "Email request of 1 Dec, ticket 4412",     3 to 200 characters
+         "verified_by": "call_to_registered_number"           how support checked it was them:
+                      | "message_from_registered_number"      call_to_registered_number,
+                      | "in_person_with_phone",               message_from_registered_number,
+         "note": "…" | null }                                 in_person_with_phone; note ≤ 500
+  202 AdminDeletionOut : DeletionOut + { "user_id" }          the same replayed for the same key
+  409 "identity.staff_account" (roles) · "identity.deletion_blocked_open_duties" (duties)
+      "identity.deletion_already_scheduled" (requested_at, purge_on) · "identity.account_blocked"
+  404 "identity.user_not_found"
+  403 "identity.not_admin"   the caller's admin role is gone from the database (token not expired)
+  422 "request.invalid"      also when reason or note holds an Indian mobile number or an "@"
+```
+
+- **The same deletion.** `deletion.request` (the app) and `deletion.request_by_staff` share the refusals (staff roles, then a partner's open duties) and `deletion.schedule` (steps 1 to 5 above: the mark, sign-out of every device, exports, `identity.deletion_requested`, the wallet closed through `billing.api.close_wallet` in the same transaction). The grace period, cancelling ("Keep my account" at sign-in) and the purge are unchanged.
+- **No OTP; the admin vouches instead.** The admin's role is checked in the database first (as for role changes, §3.6). The target's user row is locked, so two admins, or the person and an admin, cannot both schedule it. A person already `deleting` gets 409 with the schedule; a `blocked` person gets 409 `identity.account_blocked`, because "Keep my account" would make the account active again.
+- **Verification.** Accounts hold no email address, so an email alone proves nothing: support calls the number on the account, gets a reply from it, or sees the person with the phone. Support never asks for an OTP or UPI PIN.
+- **Audit.** `identity.deletion_requested` with the admin as actor, entity `user` and the target's id, and `after: { requested_by: "staff", reason, verified_by, note }`. Phone numbers and email addresses stay in the support inbox: the API refuses them in `reason` and `note`, so the 3-year audit log never holds them. The app's own request keeps `after: null`.
+- **Telling the person.** The app cannot: every device is signed out at the request, so there is no push token, and the inbox needs a sign-in. There is no SMS channel, and a new M11 kind would need templates seeded by a migration and an approved WhatsApp template. Support replies on the thread the request came from; the console shows the reply (the date, the refund, and "sign in and choose Keep my account" to cancel) with a Copy button.
+
 **The purge** (`purge_deleted_users`, daily 03:33 IST; deletions whose `purge_on` ≤ today and that are not cancelled, oldest first, 50 per run, each in its own transaction):
 1. **Preconditions.** All of these are read through each module's facade:
    - no order of the household is in a non-final status (`orders.api.has_open_orders`);
@@ -424,6 +448,8 @@ Signing up again with the same phone after the purge creates a new user with a n
 | 401 | `auth.invalid_token` | Any call with a token from before the deletion request (§3.1) |
 | 403 | `identity.fresh_otp_required` | `DELETE /v1/me` from a session whose OTP sign-in (`auth_time`) is more than 5 minutes old (`max_age_s`) |
 | 409 | `identity.deletion_pending` | `POST /v1/auth/exchange` for an account whose deletion is scheduled, without `keep_account: true` (`purge_on`) |
+| 409 | `identity.deletion_already_scheduled` | `POST /v1/admin/users/{id}/deletion` for an account already `deleting` (`requested_at`, `purge_on`) |
+| 409 | `identity.account_blocked` | `POST /v1/admin/users/{id}/deletion` for a `blocked` account |
 
 **For the mobile mock** (`mocks/profile.js` on `feat/mobile-profile` and later → contract)
 
@@ -562,6 +588,7 @@ GET /v1/hubs/{hub_id}/staff?role=&cursor=&limit=     hub_manager, franchise_owne
 | `roles:grant` | admin |
 | `roles:revoke` | admin (§3.6) |
 | `users:read` | admin (the user lookup, §3.6; every call audit-logged) |
+| `users:delete` | admin (staff-assisted deletion, §3.5; audit-logged) |
 | `staff:read` | hub_manager, franchise_owner (hub), admin (§3.6) |
 
 ## 8. Screens
