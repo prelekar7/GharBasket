@@ -6,7 +6,16 @@ export default function robots() {
     rules: [
       {
         userAgent: "*",
-        allow: ["/$", "/privacy", "/terms", "/refund-policy", "/contact", "/delete-account", "/s/"],
+        allow: [
+          "/$",
+          "/privacy",
+          "/terms",
+          "/refund-policy",
+          "/contact",
+          "/delete-account",
+          "/download",
+          "/s/",
+        ],
         disallow: "/",
       },
     ],
