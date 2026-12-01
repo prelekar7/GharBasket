@@ -31,6 +31,8 @@ Four pages for the public site (`gharbasket.co.in`, the console app), which Razo
 | refunds §7 | Razorpay states that a normal refund usually reaches you within 5 to 7 working days | Razorpay's published time for normal refunds (M5 §3.3 uses `speed: "normal"`) |
 | privacy §6 | Orders and money records kept 8 years after the end of their financial year | Covers the GST (72 months from the annual return's due date) and income-tax record periods. A CA should confirm. |
 
+**Change log.** 1 Dec 2026: privacy notice names OpenFreeMap (map tiles) and Google ML Kit's code scanner as recipients (§1, §4, §5), states the photo retention as built (door and handover 90 days, donation 90 days, NGO hand-off 3 years; §6) and points to the Delete account page (§7), so the Google Play data safety form matches it. The notice changed after the guide's approval of the pages, so the guide needs to look at it again. Notice version stays v1 (a new version needs a new consent version in the app).
+
 **Provider regions (owner, 28 Nov 2026):** the R2 buckets are in Cloudflare's APAC region and the Grafana Cloud stack in AWS ap-south-1 (Mumbai) (privacy §4).
 
 ## Open questions (the specs are silent, or leave it to someone else)
