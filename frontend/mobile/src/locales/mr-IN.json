@@ -718,6 +718,7 @@
       "refund_to_source_failed": "बँकेत परतावा अयशस्वी, वॉलेटमध्ये परत · {date}",
       "topup_bonus": "बोनस · {date}",
       "adjustment": "दुरुस्ती · {date}",
+      "test_mode_closed": "लॉन्चवेळी चाचणीचे पैसे काढले · {date}",
       "generic": "वॉलेट नोंद · {date}",
       "boxNoDate": "बॉक्सचे पेमेंट · {date}"
     },

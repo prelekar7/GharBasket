@@ -28,6 +28,7 @@ export function entryLabel(t, e, lang) {
     "adjustment",
     "refund_to_source",
     "refund_to_source_failed",
+    "test_mode_closed",
   ];
   return t(known.includes(e.kind) ? `wallet.entry.${e.kind}` : "wallet.entry.generic", { date });
 }

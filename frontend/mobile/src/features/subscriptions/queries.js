@@ -234,6 +234,16 @@ export function useSwapMeal() {
 export const hasBoxOrder = (cycle) =>
   cycle.status === "approved" || cycle.status === "locked" || cycle.status === "payment_failed";
 
+/**
+ * Whether the wallet still has to pay for this cycle's box, so the wallet card shows it as the next
+ * box with "top up" or "covered". Not when there is no box (skipped, cancelled) or when it was
+ * already paid at the cut-off (locked); `payment_failed` still needs the money during the grace
+ * period.
+ * @param {Pick<Cycle, "status"> | null | undefined} cycle
+ */
+export const awaitsPayment = (cycle) =>
+  !!cycle && !["skipped", "cancelled", "locked"].includes(cycle.status);
+
 /** Two hours after the cut-off, the grace period before an unpaid box is cancelled (M4 §3.1, 23:00 IST). @param {Pick<BoxOrder, "cutoff_at">} order */
 export const graceEnds = (order) =>
   new Date(Date.parse(order.cutoff_at) + 2 * 3_600_000).toISOString();
