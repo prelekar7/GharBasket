@@ -135,7 +135,7 @@ The machine-learning service that plans meals and routes does not receive your n
 
 ## 7. Deleting your account
 
-You can delete your account in the app with **Delete my account**: customers find it under **Profile → Privacy**, and partners (Society Captains, home kitchens, riders and packers) with their other account settings, on the earnings screen or, for packers, the packing queue. For your safety, we ask for a fresh OTP first. The steps are also on our page **[Deleting your account](https://gharbasket.co.in/delete-account)**, and you can write to info@ubglobal.in. A partner who still has work in hand (a route on the road or published, bags held for residents, accepted tiffins, or a bag being packed) is asked to finish it first. Earnings you are owed are still paid after your account is deleted.
+You can delete your account in the app with **Delete my account**: customers find it under **Profile → Privacy and data**, and partners (Society Captains, home kitchens, riders and packers) with their other account settings, on the earnings screen or, for packers, the packing queue. For your safety, we ask for a fresh OTP first. The steps are also on our page **[Deleting your account](https://gharbasket.co.in/delete-account)**, and you can write to info@ubglobal.in. A partner who still has work in hand (a route on the road or published, bags held for residents, accepted tiffins, or a bag being packed) is asked to finish it first. Earnings you are owed are still paid after your account is deleted.
 
 When you ask:
 1. You are signed out on every device at once.
