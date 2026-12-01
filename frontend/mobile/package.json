@@ -1,6 +1,6 @@
 {
   "name": "@gharbasket/mobile",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "GharBasket mobile app: one app for customer, captain, kitchen, rider and packer (PWA + Capacitor Android)",
   "type": "module",
