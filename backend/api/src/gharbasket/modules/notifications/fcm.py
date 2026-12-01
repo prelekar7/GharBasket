@@ -1,25 +1,22 @@
 """Our own thin async client for Firebase Cloud Messaging's HTTP v1 API on httpx2 (handbook 10:
 no SDK).
 
-FCM wants an OAuth access token: we sign a JWT with the service account's key (RS256), trade it at
-Google's token endpoint and keep the access token until a minute before it expires, shared by
-every client with the same account (a job run builds a new client each minute). `send` never
+FCM wants an OAuth access token from the service account (`platform.google_auth`, cached per
+account and scope, so a job run that builds a new client each minute reuses it). `send` never
 raises: it says what happened, and the job decides what to do about it.
 """
 
-import time
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any
 
 import httpx2
 import jwt
 import structlog
 
+from gharbasket.platform.google_auth import AccessTokens
+
 SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
-GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 SEND_URL = "https://fcm.googleapis.com/v1/projects/{project}/messages:send"
-TOKEN_LIFETIME = 3600
-EARLY = 60  # renew this many seconds before the access token expires
 log = structlog.get_logger("gharbasket.notifications.fcm")
 
 
@@ -65,44 +62,15 @@ def _error(response: httpx2.Response) -> tuple[str, str]:
 
 
 class FcmClient:
-    # client_email → (access token, expires at as a Unix time)
-    _tokens: ClassVar[dict[str, tuple[str, float]]] = {}
-
     def __init__(self, http: httpx2.AsyncClient, service_account: dict[str, Any]) -> None:
         self.http = http
-        self.email = str(service_account["client_email"])
-        self._key = str(service_account["private_key"])
-        self.token_uri = str(service_account["token_uri"])
+        self._tokens = AccessTokens(http, service_account, SCOPE)
         self.send_url = SEND_URL.format(project=service_account["project_id"])
-
-    async def _access_token(self) -> str:
-        cached = self._tokens.get(self.email)
-        now = time.time()
-        if cached is not None and now < cached[1] - EARLY:
-            return cached[0]
-        issued = int(now)
-        claims = {
-            "iss": self.email,
-            "sub": self.email,
-            "scope": SCOPE,
-            "aud": self.token_uri,
-            "iat": issued,
-            "exp": issued + TOKEN_LIFETIME,
-        }
-        assertion = jwt.encode(claims, self._key, algorithm="RS256")
-        response = await self.http.post(
-            self.token_uri, data={"grant_type": GRANT_TYPE, "assertion": assertion}
-        )
-        response.raise_for_status()
-        body = response.json()
-        token = str(body["access_token"])
-        self._tokens[self.email] = (token, now + float(body.get("expires_in", TOKEN_LIFETIME)))
-        return token
 
     async def send(self, token: str, title: str, body: str, data: dict[str, str]) -> Outcome:
         """One push to one device."""
         try:
-            access = await self._access_token()
+            access = await self._tokens.get()
         except httpx2.HTTPStatusError as exc:
             status = exc.response.status_code
             log.warning("fcm_token_refused", status=status)
@@ -141,7 +109,7 @@ class FcmClient:
         ):
             return Unregistered()
         if status == 401:  # our access token was revoked early: get a new one next time
-            self._tokens.pop(self.email, None)
+            self._tokens.drop()
             return Retry("HTTP 401")
         if _retryable(status):
             return Retry(f"HTTP {status} {code}".strip())

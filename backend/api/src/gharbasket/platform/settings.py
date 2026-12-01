@@ -304,8 +304,11 @@ class Settings(DatabaseSettings):
     s3_secret_key: SecretStr | None = None
     s3_region: str = "auto"
     s3_bucket_private: str = "gb-private"
-    # Firebase Cloud Messaging (M11 pushes): the service account key file's JSON, as one value.
-    # Unset: pushes are skipped (the inbox still gets every message).
+    # The Firebase service account key file's JSON, as one value. M11 sends pushes with it (FCM);
+    # M1's purge deletes the person's Firebase Authentication user with it, which needs the role
+    # Firebase Authentication Admin (roles/firebaseauth.admin) on the account (M1 §3.5).
+    # Unset: pushes are skipped (the inbox still gets every message); on staging and prod the
+    # purge then waits (`firebase_not_configured`).
     fcm_service_account: SecretStr | None = None
     # WhatsApp Cloud API (M11): off unless all four are set; until then WhatsApp is skipped. The
     # webhook needs the app secret (signatures) and the verify token (Meta's handshake).
