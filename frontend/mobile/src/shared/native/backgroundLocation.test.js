@@ -8,7 +8,17 @@ const addWatcher = vi.fn(async (/** @type {object} */ _options, cb) => {
 });
 const removeWatcher = vi.fn(async () => {});
 const openSettings = vi.fn(async () => {});
-const registerPlugin = vi.fn(() => ({ addWatcher, removeWatcher, openSettings }));
+const checkPermissions = vi.fn(async () => ({ location: "prompt" }));
+const requestPermissions = vi.fn(async (/** @type {object} */ _options) => ({
+  location: "granted",
+}));
+const registerPlugin = vi.fn(() => ({
+  addWatcher,
+  removeWatcher,
+  openSettings,
+  checkPermissions,
+  requestPermissions,
+}));
 vi.mock("@capacitor/core", () => ({ registerPlugin }));
 
 /** Loads the wrapper with env.js reporting a native or a web build. @param {boolean} native */
@@ -25,6 +35,8 @@ afterEach(() => {
   addWatcher.mockClear();
   removeWatcher.mockClear();
   openSettings.mockClear();
+  checkPermissions.mockClear();
+  requestPermissions.mockClear();
   registerPlugin.mockClear();
   vi.doUnmock("@/lib/env.js");
 });
@@ -42,7 +54,7 @@ describe("startTracking in the Android app", () => {
     expect(addWatcher.mock.calls[0][0]).toEqual({
       backgroundTitle: "Delivering for GharBasket",
       backgroundMessage: "Sharing your location while the route is in progress",
-      requestPermissions: true,
+      requestPermissions: false, // Android asks only after the disclosure (Play)
       stale: false,
       distanceFilter: 10,
     });
@@ -119,6 +131,48 @@ describe("startTracking in the Android app", () => {
     const { openLocationSettings } = await load(true);
     await openLocationSettings();
     expect(openSettings).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the location permission (asked only after the disclosure)", () => {
+  it("checks without asking, mapping Capacitor's states to three", async () => {
+    const { locationPermission } = await load(true);
+    /** @type {[string, string][]} */
+    const cases = [
+      ["granted", "granted"],
+      ["prompt", "prompt"],
+      ["prompt-with-rationale", "prompt"],
+      ["denied", "denied"],
+    ];
+    for (const [state, expected] of cases) {
+      checkPermissions.mockResolvedValueOnce({ location: state });
+      expect(await locationPermission()).toBe(expected);
+    }
+    expect(requestPermissions).not.toHaveBeenCalled();
+    expect(addWatcher).not.toHaveBeenCalled();
+  });
+
+  it("counts a check that fails as not granted", async () => {
+    checkPermissions.mockRejectedValueOnce(new Error("bridge"));
+    const { locationPermission } = await load(true);
+    expect(await locationPermission()).toBe("prompt");
+  });
+
+  it("asks Android for the plugin's location alias", async () => {
+    const { requestLocationPermission } = await load(true);
+    expect(await requestLocationPermission()).toBe("granted");
+    expect(requestPermissions).toHaveBeenCalledWith({ permissions: ["location"] });
+    requestPermissions.mockResolvedValueOnce({ location: "denied" });
+    expect(await requestLocationPermission()).toBe("denied");
+    requestPermissions.mockRejectedValueOnce(new Error("bridge"));
+    expect(await requestLocationPermission()).toBe("denied");
+  });
+
+  it("on the web is granted at once and never touches the plugin", async () => {
+    const { locationPermission, requestLocationPermission } = await load(false);
+    expect(await locationPermission()).toBe("granted");
+    expect(await requestLocationPermission()).toBe("granted");
+    expect(registerPlugin).not.toHaveBeenCalled();
   });
 });
 

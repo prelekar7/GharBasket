@@ -101,7 +101,7 @@ flowchart LR
 | Customer | Week · Box · Orders · Kindness · Profile | Floating "Ghar Saathi" assistant button |
 | Society Captain | Today · Scan · Flats · Earnings | Offline queue indicator |
 | Kitchen partner | Today · Menu · Prep · Earnings | Training modules |
-| Rider | Route · Stop · Pickups · Earnings | Background location while on route |
+| Rider | Route · Stop · Pickups · Earnings | Background location while on route, after an in-app disclosure (handbook 12.10) |
 | Packer | Queue · Pick/Pack · Shortages | Scanner-first |
 
 Editing uses **bottom sheets** (Vaul) with snap points instead of full-page forms. The console uses a left sidebar (Admin / Hub / Franchise / Analytics groups), a top bar with a hub switcher, and a ⌘K command palette (cmdk).

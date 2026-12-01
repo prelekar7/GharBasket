@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- allowBackup is off: the refresh token sits in Keystore-backed storage, which a restore
          cannot decrypt, and a backup must never carry a session to another phone (handbook 13). -->
@@ -51,6 +52,18 @@
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="barcode_ui" />
+
+        <!-- Rider GPS (M7 §3.3): background-geolocation's service, restated here so the Play
+             declaration (handbook 12.10) does not hang on the plugin's manifest. A foreground service
+             of type location, started from the route screen while the app is visible; its
+             notification ("Delivering for GharBasket") shows for as long as it runs. Not exported:
+             only the app binds to it (the plugin's own manifest exports it). -->
+        <service
+            android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            tools:replace="android:exported" />
     </application>
 
     <!-- UPI apps for Razorpay Checkout's intent flow (spike S-1). -->
@@ -61,9 +74,26 @@
         </intent>
     </queries>
 
-    <!-- Permissions. Plugins add their own (location + foreground service: background-geolocation;
-         POST_NOTIFICATIONS: messaging; network state; vibrate). CAMERA is deliberately absent:
+    <!-- Permissions. Plugins add their own (location + foreground service: background-geolocation,
+         also restated below; POST_NOTIFICATIONS: messaging; network state; vibrate). CAMERA is deliberately absent:
          the ML Kit scanner and the camera plugin need none, and declaring it would make Android
          refuse the WebView's camera file input until it is granted. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Rider GPS (M7 §3.3, handbook 12.10). Restated from background-geolocation's manifest.
+         Android asks for FINE/COARSE only after the in-app disclosure (features/logistics/
+         disclosure.js). FOREGROUND_SERVICE_LOCATION is the Android 14+ permission for the
+         location-type service above; Play Console needs its foreground-service declaration. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- ACCESS_BACKGROUND_LOCATION ("Allow all the time") is deliberately absent and kept out of
+         the merged manifest: the location foreground service started while the app is visible
+         keeps the "While using the app" permission working with the screen off or the app in the
+         background. Adding it would need Play's background-location declaration and a separate
+         Settings step for every rider (handbook 12.10). -->
+    <uses-permission
+        android:name="android.permission.ACCESS_BACKGROUND_LOCATION"
+        tools:node="remove" />
 </manifest>

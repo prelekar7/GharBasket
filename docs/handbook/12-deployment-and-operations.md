@@ -539,6 +539,53 @@ Check a release APK with `apksigner verify --print-certs app-release.apk` (from 
 
 **CI.** `.github/workflows/android.yml` builds a debug APK on every pull request that touches `frontend/mobile/`, `frontend/packages/` or the lockfile, and uploads it as the artifact `gharbasket-debug-apk` (kept 7 days; download it from the workflow run page). CI never signs a release. The optional repository secret `GOOGLE_SERVICES_JSON_B64` holds the base64 of `google-services.json` (`base64 -i google-services.json`); the workflow writes it into `android/app/` when it is set. Without it the APK builds, but Firebase sign-in and push do not work in it. Prathamesh owns the repository secrets.
 
+### Play Console: rider location
+
+The rider app shares the van's position while a route is in progress, also with the screen off or another app (Google Maps) in front (M7 §3.3). Google Play treats this as location in the background, so the app has to show a prominent disclosure before Android's location prompt, and Play Console needs the declarations below. The release owner pastes the answers into Play Console (App content) before the first upload that contains the rider location, and again if the feature changes.
+
+**What the app does (so the answers stay true).**
+
+- **Permissions** (`android/app/src/main/AndroidManifest.xml`, restated from the background-geolocation plugin): `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, and `POST_NOTIFICATIONS` (from the plugins) for the notification.
+- **Foreground service:** `BackgroundGeolocationService`, `android:foregroundServiceType="location"`, not exported. It starts when the rider starts a route (with the app on screen) and stops when the route is finished; while it runs, the notification "Delivering for GharBasket · Sharing your location while the route is in progress" shows (`rider.location.notification*`, in the rider's language).
+- **No `ACCESS_BACKGROUND_LOCATION`** ("Allow all the time"). The manifest removes it with `tools:node="remove"`, so no plugin can add it. A location foreground service started while the app is visible keeps the "While using the app" permission working in the background. Without that permission, Play Console does not ask for the location-permissions declaration (form 2 below). Check after every plugin upgrade: `apkanalyzer manifest permissions app-release.apk` must not list it.
+- **Prominent disclosure** (`src/features/logistics/LocationDisclosure.jsx`, `disclosure.js`; strings `rider.location.disclosure.*` in en, hi and mr). Riders only. When the permission is not granted at route start, a sheet shows before Android's prompt, and only Continue opens the prompt. Not now leaves the route working without location, with a banner (Share location) to bring the sheet back. After Android refuses, the banner offers Open settings instead. The sheet shows again at every route start while the permission is not granted. The acceptance is recorded on the phone (`gb-location-disclosure`: wording version and time). The English text:
+  > **Share your location while you deliver**
+  > GharBasket collects location data to show your hub and the households on your route where the delivery van is, and to keep a record of your deliveries, even when the app is closed or not in use.
+  > Only while a route is in progress: it starts when you tap Start route and stops when you tap Finish route. A notification shows while it is on.
+  > Your hub sees the van for the whole route. A society captain and a household see it only until their own stop is handed over. Your trail is kept for 90 days for delivery disputes and is never shown to customers.
+  > How we use and protect your data: [Privacy notice](https://gharbasket.co.in/privacy)
+  > [Not now] [Continue]
+
+**1. Foreground service permissions** (App content → Foreground service permissions; required because the app targets Android 14+ and declares `FOREGROUND_SERVICE_LOCATION`).
+
+| Field | Answer |
+|---|---|
+| Foreground service type | Location (`FOREGROUND_SERVICE_LOCATION`) |
+| Use case | Background location updates: user-initiated location sharing (the rider starts it by tapping Start route; it is vehicle activity tracking for a delivery run) |
+| Description of the feature | Delivery riders use GharBasket to run a delivery route. When the rider taps Start route, the app starts a location foreground service and sends the van's position to GharBasket every 15 seconds, so the hub can follow the route and each household and society captain can see the van approaching their stop until it is handed over. The service runs only while the route is in progress, shows an ongoing notification ("Delivering for GharBasket"), and stops when the rider taps Finish route (or when the hub closes the route). Customers and other users of the app never start it. |
+| User impact if deferred or interrupted | The hub loses sight of the van, so it cannot see delays or reassign stops, and households and captains see a stale position and wrong arrival times. Riders keep the phone locked or have Google Maps open for navigation for most of a route, so the updates must continue while GharBasket is not on screen; a deferred task would leave gaps of many minutes. |
+| Video | The same video as below (link). |
+
+**2. Location permissions (background location)**. Not asked while `ACCESS_BACKGROUND_LOCATION` is absent (see above). If Play asks anyway (for example a policy review that counts the location foreground service as background location), or the permission is ever added, use these answers:
+
+| Field | Answer |
+|---|---|
+| Feature that uses location in the background | Live delivery tracking for riders: while a delivery route is in progress, the van's position is shared with the hub and with the households and society captains on that route, and the route's trail is kept for 90 days for delivery disputes. |
+| Why it needs location when the app is not in use | A rider drives with the phone locked or with Google Maps open for turn-by-turn navigation (the app's stop card opens Maps), so GharBasket is in the background for most of the route. If location stopped whenever the app left the screen, the hub and the waiting households would see the van freeze at the moment navigation began. Collection is limited to the route: it starts at Start route and stops at Finish route, with a notification shown throughout. |
+| Prominent disclosure | In-app sheet shown before the Android permission prompt, text above. |
+| Video link | See below. |
+
+**3. The video** (one recording serves both forms; 30 seconds or less; the Android app on a real phone; upload unlisted to YouTube, or an MP4 on Google Drive shared with "anyone with the link"):
+
+1. A rider account with a published route on the Route tab (staging; `just device-day` sets one up on a local backend). Start from a clean install, or clear the location permission in Android Settings first, so the prompt appears.
+2. Tap **Start route**: the disclosure sheet appears. Pause on it for two seconds so the text can be read.
+3. Tap **Continue**: Android's location prompt appears. Choose **While using the app**.
+4. Show the "Delivering for GharBasket" notification, then tap a stop's **Navigate** button (or press Home) so GharBasket goes to the background.
+5. Show the van moving: the hub console's live route map, or a second phone with the customer's tracking screen, while the rider keeps moving with the app in the background.
+6. Return to the app and tap **Finish route** (or show the end of a finished route): the notification goes away.
+
+**Data safety** (App content → Data safety) has to match: precise and approximate location are collected from riders, for App functionality; no third party receives them (households, captains and the hub see the van inside GharBasket). Check the answer against the privacy notice (`content/legal/privacy.md`) before submitting, since both must say the same.
+
 ## Decisions & open questions
 
 - **D6** — Postgres-centric data layer ([ADR-0006](../adr/0006-postgresql-centric-data-platform.md) in [`docs/adr/`](../adr/)).
