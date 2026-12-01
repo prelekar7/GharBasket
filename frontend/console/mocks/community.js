@@ -214,6 +214,17 @@ const seedDonations = () => [
     estimated_points: 340,
     points_awarded: 340,
   }),
+  donation(4, "scheduled", {
+    society: KRISHNA,
+    tower: "Wing A",
+    flat: "304",
+    pickup_on: "2026-10-08",
+    picked_up_on: null,
+    picked_up_by: null,
+    timeline: [{ status: "scheduled", at: "2026-10-05T20:10:00+05:30" }],
+    items: [{ code: "clothes", unit: "kg", qty: 2, counted: null, points: null }],
+    estimated_points: 160,
+  }),
 ];
 
 export const communityStore = () =>
