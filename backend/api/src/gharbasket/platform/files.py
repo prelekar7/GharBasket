@@ -101,12 +101,15 @@ class ObjectStore:
             "put_object", Params=params, ExpiresIn=int(PUT_TTL.total_seconds()), HttpMethod="PUT"
         )
 
-    def signed_get(self, key: str) -> str:
-        """A 5-minute read link; mint it only after the caller's own permission check."""
+    def signed_get(self, key: str, *, download_name: str | None = None) -> str:
+        """A 5-minute read link; mint it only after the caller's own permission check. With
+        `download_name` the browser saves the object as that file (a signed
+        `response-content-disposition: attachment`) instead of opening it in a tab."""
+        params = {"Bucket": self.bucket, "Key": key}
+        if download_name is not None:
+            params["ResponseContentDisposition"] = f'attachment; filename="{download_name}"'
         return self.public.generate_presigned_url(
-            "get_object",
-            Params={"Bucket": self.bucket, "Key": key},
-            ExpiresIn=int(GET_TTL.total_seconds()),
+            "get_object", Params=params, ExpiresIn=int(GET_TTL.total_seconds())
         )
 
     async def head(self, key: str) -> ObjectInfo | None:
