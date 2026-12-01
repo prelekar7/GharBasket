@@ -1971,6 +1971,9 @@
     "captain": "{captain} brings it to your door by {time}",
     "captainNone": "Your captain brings it to your door by {time}",
     "delivered": "Delivered at {time}",
+    "photoTitle": "Photo at your door",
+    "photoAt": "Taken at {time}",
+    "photoGone": "The photo can’t be shown right now.",
     "about": "About {time}",
     "by": "By {time}",
     "stage": {

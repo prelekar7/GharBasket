@@ -4,6 +4,7 @@ import { mockFetch } from "./index.js";
 import { LATA_ID } from "./packer.js";
 import {
   DOOR_MS,
+  DOOR_PHOTO,
   deliveryStage,
   KITCHEN_MS,
   ROUTE_ID,
@@ -235,7 +236,7 @@ describe("a tiffin on the delivery day (M7 §3.7)", () => {
     atTripTime(TRIP_MS + DOOR_MS + 1000);
     const done = await card();
     expect(done).toMatchObject({ status: "delivered", eta: null, delivery_code: null });
-    expect(done.proof).toMatchObject({ kind: "otp", photo_url: null });
+    expect(done.proof).toMatchObject({ kind: "photo", photo_url: DOOR_PHOTO });
   });
 
   it("is not found for a tiffin that is not booked for today", async () => {

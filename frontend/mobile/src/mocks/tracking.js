@@ -22,6 +22,12 @@ export const DOOR_MS = 180_000;
 export const TIFFIN_ROUTE_ID = "01994000-0000-7000-8000-000000000002";
 export const KITCHEN_MS = 30_000;
 export const TIFFIN_CODE = "7316";
+/** The door photo of a delivered tiffin: a signed link in the API (5 minutes), a small picture here. */
+export const DOOR_PHOTO =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><rect width="480" height="360" fill="#e9dfcf"/><rect x="150" y="40" width="180" height="300" rx="6" fill="#b98b5e"/><rect x="175" y="70" width="130" height="110" rx="4" fill="#a37649"/><circle cx="305" cy="200" r="9" fill="#e9c46a"/><rect x="190" y="290" width="100" height="50" rx="6" fill="#4a7c59"/></svg>',
+  );
 
 /** Kharghar hub to Sunrise Towers along the roads, [lng, lat]. */
 const ROUTE = [
@@ -147,7 +153,7 @@ export const trackingHandlers = [
         delivery_code: status === "scheduled" || status === "delivered" ? null : TIFFIN_CODE,
         proof:
           status === "delivered"
-            ? { kind: "otp", at: "2026-10-06T07:50:00Z", photo_url: null }
+            ? { kind: "photo", at: "2026-10-06T07:50:00Z", photo_url: DOOR_PHOTO }
             : null,
         redelivery: null,
       });
