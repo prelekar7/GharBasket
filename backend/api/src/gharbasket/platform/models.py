@@ -32,6 +32,8 @@ class OutboxEvent(Base):
     __table_args__ = (
         # The relay only ever looks for unsent events, oldest first.
         Index("ix_outbox_unsent", "available_at", postgresql_where=text("sent_at IS NULL")),
+        # purge_sent_outbox finds events sent more than 30 days ago.
+        Index("ix_outbox_sent", "sent_at", postgresql_where=text("sent_at IS NOT NULL")),
         {"schema": SCHEMA},
     )
 

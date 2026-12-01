@@ -20,7 +20,7 @@ from gharbasket.platform.audit import record
 from gharbasket.platform.db import DbSession, create_engine
 from gharbasket.platform.errors import ProblemError
 from gharbasket.platform.idempotency import Idempotent
-from gharbasket.platform.jobs import JOBS, purge_audit_log, run_job
+from gharbasket.platform.jobs import JOBS, purge_audit_log, purge_sent_outbox, run_job
 from gharbasket.platform.models import AuditEntry, IdempotencyKey, OutboxEvent
 from gharbasket.platform.outbox import publish
 from gharbasket.platform.pagination import decode_cursor, encode_cursor
@@ -312,6 +312,88 @@ async def test_purge_audit_log_deletes_entries_past_3_years_in_batches(
     # A run for a later time (by hand) still cuts at the database's now, as the trigger does.
     assert await purge(now + timedelta(days=30)) == {"deleted": 1, "more": False}
     assert await retention_rows(db_session) == {"inside", "new"}
+
+
+def outbox_row(name: str, *, sent_days_ago: float | None, **columns: Any) -> OutboxEvent:
+    sent = None if sent_days_ago is None else datetime.now(UTC) - timedelta(days=sent_days_ago)
+    return OutboxEvent(event_type="test.retention", payload={"name": name}, sent_at=sent, **columns)
+
+
+async def outbox_names(session: AsyncSession) -> set[str]:
+    rows = await session.execute(
+        select(OutboxEvent.payload["name"].astext).where(OutboxEvent.event_type == "test.retention")
+    )
+    return set(rows.scalars())
+
+
+@pytest.mark.services
+async def test_purge_sent_outbox_deletes_events_sent_over_30_days_ago_in_batches(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert JOBS["purge_sent_outbox"].run is purge_sent_outbox
+    await db_session.execute(delete(OutboxEvent))  # the dev database's own rows (rolled back)
+    now = datetime.now(UTC)
+    far_future = now + timedelta(days=1)
+    db_session.add_all(
+        [outbox_row(f"old-{n}", sent_days_ago=31 + n) for n in range(5)]
+        + [
+            outbox_row("inside", sent_days_ago=29),
+            outbox_row("just-sent", sent_days_ago=0),
+            # Never sent: waiting for its first try, or failing with backoff. Old, and still kept.
+            outbox_row("waiting", sent_days_ago=None),
+            outbox_row(
+                "failing",
+                sent_days_ago=None,
+                attempts=9,
+                last_error="RuntimeError: boom",
+                available_at=far_future,
+            ),
+        ]
+    )
+    # Created long ago, but sent just now (a stuck event the sweep finally delivered): kept.
+    late = outbox_row("late", sent_days_ago=0)
+    late.created_at = now - timedelta(days=90)
+    db_session.add(late)
+    await db_session.commit()
+    monkeypatch.setattr(platform_jobs, "PURGE_BATCH", 2)
+    monkeypatch.setattr(platform_jobs, "PURGE_MAX_BATCHES", 2)
+
+    async def purge(at: datetime) -> dict[str, object] | None:
+        run = await run_job(
+            db_session, "purge_sent_outbox", settings=make_settings(), scheduled_for=at
+        )
+        assert run.status == "ok", run.error
+        return run.summary
+
+    keep = {"inside", "just-sent", "waiting", "failing", "late"}
+    # Two rows a statement, two statements a run: 4 of the 5 old rows, then the last one.
+    assert await purge(now) == {"deleted": 4, "more": True}
+    assert len(await outbox_names(db_session)) == 6
+    # A run for a later time (by hand) still cuts at the database's now.
+    assert await purge(now + timedelta(days=60)) == {"deleted": 1, "more": False}
+    assert await outbox_names(db_session) == keep
+    # Nothing left to do.
+    assert await purge(now) == {"deleted": 0, "more": False}
+
+
+@pytest.mark.services
+async def test_purge_sent_outbox_cuts_30_days_before_the_scheduled_time(
+    db_session: AsyncSession,
+) -> None:
+    await db_session.execute(delete(OutboxEvent))
+    db_session.add_all(
+        [outbox_row("sent-35-days-ago", sent_days_ago=35), outbox_row("sent-5", sent_days_ago=5)]
+    )
+    await db_session.commit()
+
+    # A run scheduled 10 days ago cuts at 40 days ago: nothing is that old yet.
+    earlier = datetime.now(UTC) - timedelta(days=10)
+    run = await run_job(
+        db_session, "purge_sent_outbox", settings=make_settings(), scheduled_for=earlier
+    )
+
+    assert run.summary == {"deleted": 0, "more": False}
+    assert await outbox_names(db_session) == {"sent-35-days-ago", "sent-5"}
 
 
 # --- cursor pagination ------------------------------------------------------------------------

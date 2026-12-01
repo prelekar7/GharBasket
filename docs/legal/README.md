@@ -36,6 +36,9 @@ Five pages for the public site (`gharbasket.co.in`, the console app). Razorpay c
 
 **Provider regions (owner, 28 Nov 2026):** the R2 buckets are in Cloudflare's APAC region and the Grafana Cloud stack in AWS ap-south-1 (Mumbai) (privacy §4).
 
+**Retention evidence notes (what enforces a period that the notice may not state; handbook 13 §13.5):**
+- Outbox events: 30 days after sending. `purge_sent_outbox` (daily 04:03 IST) deletes `platform.outbox` rows whose `sent_at` is older, in batches. Their payloads carry user, household and order ids, and the relay never deleted them. Unsent events are never purged. The consumers' own records of an event (notification messages, ledger postings) are not outbox rows and keep their own periods. This is internal housekeeping, so the user-facing privacy text does not mention it.
+
 ## Open questions (the specs are silent, or leave it to someone else)
 
 1. ~~**Legal identity.**~~ Decided (owner, 28 Nov 2026): United Brothers Global is the merchant and the data fiduciary; Yash Salunkhe is the Grievance Officer. Was: Who is the merchant on the Razorpay account and the data fiduciary: an individual, a firm, or United Brothers Global (handbook 00: "role and IP terms to be confirmed")? Who is the Grievance Officer?

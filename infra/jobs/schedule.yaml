@@ -84,6 +84,12 @@ jobs:
     ist: "04:03 daily"
     why: handbook 13 §13.5 the audit log is kept 3 years; shares the 04:03 wake of cleanup_idempotency_keys (no Neon wake of its own)
 
+  - name: purge_sent_outbox
+    runner: actions
+    cron: "33 22 * * *"
+    ist: "04:03 daily"
+    why: handbook 13 §13.5 sent outbox events (their payloads carry user, household and order ids) are kept 30 days; shares the 04:03 wake of cleanup_idempotency_keys (no Neon wake of its own)
+
   - name: sweep_uploads
     runner: actions
     cron: "43 22 * * *"
