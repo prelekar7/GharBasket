@@ -1,6 +1,6 @@
 # docs/legal — customer-facing policy pages (DRAFTS)
 
-Four pages for the public site (`gharbasket.co.in`, the console app), which Razorpay checks before live activation:
+Five pages for the public site (`gharbasket.co.in`, the console app). Razorpay checks the first four before live activation; Google Play needs the account deletion page:
 
 | File | Page |
 |---|---|
@@ -8,6 +8,7 @@ Four pages for the public site (`gharbasket.co.in`, the console app), which Razo
 | [privacy.md](privacy.md) | Privacy Notice (DPDP Act 2023) |
 | [refunds.md](refunds.md) | Refund, Cancellation and Delivery Policy (also the shipping/delivery policy Razorpay asks for) |
 | [contact.md](contact.md) | Contact Us |
+| [delete-account.md](delete-account.md) | Deleting your account (the web page Google Play requires for account deletion; added 1 Dec 2026) |
 
 ## Status: drafts, not legal advice
 

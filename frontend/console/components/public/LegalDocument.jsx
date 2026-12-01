@@ -5,7 +5,7 @@ import { Fragment } from "react";
 import { PublicFooter, PublicHeader } from "@/components/public/Chrome.jsx";
 import { hasPlaceholders, parseMarkdown, plainText } from "@/lib/legal-markdown.js";
 
-/** @typedef {"terms" | "refunds" | "contact" | "privacy"} LegalDoc */
+/** @typedef {"terms" | "refunds" | "contact" | "privacy" | "delete-account"} LegalDoc */
 
 /**
  * One legal document from content/legal/ (a copy of docs/legal/, kept identical by
