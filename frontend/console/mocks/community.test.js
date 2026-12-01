@@ -168,6 +168,16 @@ describe("NGOs", () => {
 });
 
 describe("donations", () => {
+  test("scheduled pickups come with their photo links before the van collects them", async () => {
+    const { items } = await (
+      await call("GET", `admin/donations?hub_id=${KHARGHAR_HUB_ID}&status=scheduled`)
+    ).json();
+    assert.equal(items.length, 1);
+    assert.equal(items[0].status, "scheduled");
+    assert.equal(items[0].picked_up_by, null);
+    assert.equal(items[0].photo_urls.length, items[0].photos);
+  });
+
   test("the queue is oldest first, with the donor's place and photo links, filtered by status", async () => {
     const { items } = await (
       await call("GET", `admin/donations?hub_id=${KHARGHAR_HUB_ID}&status=picked_up`)
