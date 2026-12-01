@@ -3,7 +3,7 @@ import en from "@/locales/en-IN.json";
 import hi from "@/locales/hi-IN.json";
 import mr from "@/locales/mr-IN.json";
 import { PILL, priceSwaps, swappedFromPaise } from "./cycle.js";
-import { hasBoxOrder, isEditable } from "./queries.js";
+import { awaitsPayment, hasBoxOrder, isEditable } from "./queries.js";
 
 const step = { qty: 1, unit: /** @type {const} */ ("piece"), label: "1 pc" };
 /** @param {Partial<import("./queries.js").BoxLine>} l @returns {import("./queries.js").BoxLine} */
@@ -96,5 +96,26 @@ describe("when a cycle has a box order to look up", () => {
   it("has a lead line and a pill for payment_failed in every language", () => {
     expect(PILL.payment_failed).toBe("issue");
     for (const lang of [en, hi, mr]) expect(lang.week.lead.payment_failed).toBeTruthy();
+  });
+});
+
+describe("when the wallet still has to pay for a cycle", () => {
+  it("is so until the cut-off pays it, and during payment_failed's grace period", () => {
+    for (const status of /** @type {const} */ ([
+      "draft",
+      "awaiting_approval",
+      "approved",
+      "payment_failed",
+      "preview",
+    ]))
+      expect(awaitsPayment({ status })).toBe(true);
+  });
+
+  it("is not for a skipped or cancelled box, nor one already paid at the cut-off", () => {
+    // 1 Dec 2026: the wallet card asked to top up for a box cancelled at the cut-off.
+    for (const status of /** @type {const} */ (["skipped", "cancelled", "locked"]))
+      expect(awaitsPayment({ status })).toBe(false);
+    expect(awaitsPayment(null)).toBe(false);
+    expect(awaitsPayment(undefined)).toBe(false);
   });
 });

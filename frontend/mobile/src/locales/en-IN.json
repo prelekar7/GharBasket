@@ -722,6 +722,7 @@
       "refund_to_source_failed": "Bank refund failed, back in your wallet · {date}",
       "topup_bonus": "Bonus · {date}",
       "adjustment": "Adjustment · {date}",
+      "test_mode_closed": "Test money cleared at launch · {date}",
       "generic": "Wallet entry · {date}",
       "boxNoDate": "Box payment · {date}"
     },
