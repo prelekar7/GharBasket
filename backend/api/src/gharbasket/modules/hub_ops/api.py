@@ -52,6 +52,7 @@ __all__ = [
     "hub_data_sources",
     "hub_day_facts",
     "inbound_progress",
+    "open_duties_for_user",
     "open_surplus_offers",
     "packing_progress",
     "settle_surplus",
@@ -160,6 +161,17 @@ async def anonymise_for_user(
         "packing_events": acted.rowcount,  # pyright: ignore[reportAttributeAccessIssue]
         "kept_items": scrubbed + released,
     }
+
+
+async def open_duties_for_user(session: AsyncSession, user_id: uuid.UUID) -> dict[str, int]:
+    """M1's deletion request (M1 §3.5): `packing`, the bags she has started picking and not yet
+    packed, whatever their date; an empty dict when she has none."""
+    count = await session.scalar(
+        select(func.count())
+        .select_from(PackingTask)
+        .where(PackingTask.packer_user_id == user_id, PackingTask.status == "picking")
+    )
+    return {"packing": count} if count else {}
 
 
 async def hub_data_sources(

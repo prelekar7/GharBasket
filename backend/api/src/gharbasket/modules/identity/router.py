@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import select
 
+from gharbasket.modules.billing import api as billing_api
 from gharbasket.modules.identity import deletion, service, staff_admin
 from gharbasket.modules.identity import jobs as _jobs  # noqa: F401 (registers the jobs)
 from gharbasket.modules.identity import permissions as _permissions  # noqa: F401 (registers rules)
@@ -39,6 +40,7 @@ from gharbasket.modules.identity.schemas import (
     RoleOut,
     TokensOut,
     UserOut,
+    WalletRefundOut,
 )
 from gharbasket.modules.identity.staff_router import router as staff_router
 from gharbasket.platform import rate_limit
@@ -269,14 +271,14 @@ async def logout_all(
     clear_session_cookies(response)
 
 
-def _deletion_out(scheduled: Deletion) -> DeletionOut:
-    # wallet_refund comes with M5's close_wallet (M5 §3.3); until then the purge waits for a
-    # zero balance instead.
+def _deletion_out(scheduled: Deletion, refund: billing_api.RefundOut | None) -> DeletionOut:
     return DeletionOut(
         status="scheduled",
         requested_at=scheduled.requested_at,
         purge_on=scheduled.purge_on,
-        wallet_refund=None,
+        wallet_refund=None
+        if refund is None
+        else WalletRefundOut(refund_id=refund.id, amount_paise=refund.amount_paise),
     )
 
 
@@ -287,11 +289,20 @@ def _deletion_out(scheduled: Deletion) -> DeletionOut:
     responses={
         401: _problem("auth.invalid_token"),
         403: _problem("identity.fresh_otp_required (with max_age_s), or auth.csrf_rejected"),
-        409: _problem("identity.staff_account (with roles): an admin removes staff roles first"),
+        409: _problem(
+            "identity.staff_account (with roles): an admin removes staff roles first; or "
+            "identity.deletion_blocked_open_duties (with duties: [{kind, count}], kind one of "
+            "rider_route, captain_bags, kitchen_tiffins, packing): a partner finishes or hands "
+            "back that work first"
+        ),
     },
 )
 async def delete_me(
-    principal: CurrentPrincipal, response: Response, session: DbSession, valkey: Valkey
+    principal: CurrentPrincipal,
+    response: Response,
+    session: DbSession,
+    valkey: Valkey,
+    settings: SettingsDep,
 ) -> DeletionOut:
     user = await session.get(User, principal.user_id)
     login = await session.get(LoginSession, principal.session_id)
@@ -301,14 +312,14 @@ async def delete_me(
         # A retried request whose first try already ended this session: the same answer.
         scheduled = await deletion.pending(session, user.id)
         if scheduled is not None:
-            return _deletion_out(scheduled)
+            return _deletion_out(scheduled, await deletion.refund_of(session, scheduled))
     if user.status != "active" or login.revoked_at is not None:
         raise invalid_token()
-    scheduled, ended = await deletion.request(session, user, login)
+    scheduled, ended, refund = await deletion.request(session, user, login, settings=settings)
     await session.commit()
     await mark_revoked(valkey, ended)
     clear_session_cookies(response)
-    return _deletion_out(scheduled)
+    return _deletion_out(scheduled, refund)
 
 
 async def _signed_in_user(principal: CurrentPrincipal, session: DbSession) -> User:

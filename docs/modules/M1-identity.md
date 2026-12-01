@@ -38,7 +38,7 @@ Who the user is and what household they belong to: phone-OTP login exchange, ses
 | GET / POST | `/v1/consents` | Authenticated | — | Grant or revoke one purpose |
 | POST | `/v1/me/data-export` | Authenticated | One per user per IST day | Ask for a copy of your data; 202, built in the background (§3.3) |
 | GET | `/v1/me/data-export` | Authenticated | — | Status of the latest export and, when ready, a 5-minute download link; the notification comes after M11 |
-| DELETE | `/v1/me` | Authenticated (not staff), OTP within the last 5 minutes | Naturally idempotent | Schedules the account's deletion after a 30-day grace period; signing in again cancels it once the app has asked "Keep my account?" (§3.5) |
+| DELETE | `/v1/me` | Authenticated (not staff, no open partner duties), OTP within the last 5 minutes | Naturally idempotent | Schedules the account's deletion after a 30-day grace period and refunds the wallet; signing in again cancels it once the app has asked "Keep my account?" (§3.5) |
 | POST | `/v1/admin/user-roles` | admin | Required | Grant staff roles; a phone with no account gets a pending grant (§3.6) |
 | GET | `/v1/admin/users?phone=\|q=\|staff=\|pending=` | admin | — | User lookup and the staff list; audit-logged (§3.6) |
 | DELETE | `/v1/admin/user-roles/{id}` | admin | — | Revoke a staff grant or cancel a pending one; audit-logged (§3.6) |
@@ -309,6 +309,11 @@ DELETE /v1/me              no body; no Idempotency-Key (DELETE is naturally idem
   409 "identity.staff_account"    the caller holds admin, hub_manager, franchise_owner,
                                   ngo_coordinator or catalog_editor: another admin removes
                                   those roles first
+  409 "identity.deletion_blocked_open_duties"   a partner still holds work others depend on;
+                                  carries "duties": [{ "kind", "count" }], kind one of
+                                  rider_route, captain_bags, kitchen_tiffins, packing (below).
+                                  Checked before the fresh OTP, so she is not asked for a code
+                                  she cannot use yet; nothing is deleted or refunded
   403 "identity.fresh_otp_required"   the caller's session was not signed in with an OTP in the
                                   last 5 minutes (below); carries "max_age_s": 300
 
@@ -325,6 +330,17 @@ POST /v1/auth/exchange     (§3.1, additive) gains "keep_account": false (option
 ```
 
 **Fresh OTP for deletion** (owner, 2026-10-09). Asking for deletion needs a sign-in with an OTP within the last 5 minutes, not just a valid session. The server checks the **session's `auth_time`**: `identity.sessions` gains `auth_time`, set at `POST /v1/auth/exchange` from the Firebase ID token's `auth_time` claim (when the OTP was entered; the exchange already requires the claim), or the exchange time for the dev login. Refreshes keep it, so it never moves without a new OTP. `DELETE /v1/me` reads the session of the access token's `sid` claim and needs `now − auth_time ≤ 300 s`. The session's `created_at` is not used: the Firebase SDK can mint a new ID token without an OTP, so a new session does not prove one. The app's flow: "Delete my account" → the phone OTP again (Firebase) → `POST /v1/auth/exchange` → `DELETE /v1/me` with the new token. The deletion then signs out every session anyway (step 2 below).
+
+**Open partner duties** (added 2026-12-01 for Google Play's in-app deletion, which every partner role now has). Before anything changes, the request reads through each module's facade what the caller still holds that customers or the hub depend on (`open_duties_for_user`):
+
+| Kind | Module | Counts |
+|---|---|---|
+| `rider_route` | M7 | Her routes `in_progress` (any day), or `published` for today or a later IST day. The hub manager gives them to another rider (`PATCH` the route's rider) |
+| `captain_bags` | M7 (her society from M9's `captain_society_for_user`) | Bags at her society that are `with_captain` or `held` by a captain, or `kept_by_captain` and not yet delivered, refunded or booked again |
+| `kitchen_tiffins` | M8 | Her kitchen's `accepted`, `preparing` or `ready` assignments for today or later. Unanswered offers do not count: leaving releases them |
+| `packing` | M6 | Packing tasks in `picking` with her as the packer |
+
+Any of these is 409 `identity.deletion_blocked_open_duties` with the list. Money she is owed is not a duty: she is paid after she leaves (M5 §3.5), and the purge waits for it (`partner_payable_open`).
 
 **What happens when deletion is requested.** All of these happen in the `DELETE` transaction unless the step says otherwise:
 1. **The account is marked.** `users.status` becomes `deleting`, and an `identity.deletions` row records `requested_at` and `purge_on`. The grace period is 30 days, so `purge_on` = the IST date of the request + 30 days. This matches the app copy and handbook 13 ("purged within 30 days" of the end of the grace period).
@@ -359,7 +375,7 @@ There is no separate "cancel deletion" endpoint: signing in, confirmed on the "K
 Signing up again with the same phone after the purge creates a new user with a new id.
 
 **As built (2026-10-10).** Read with the steps above:
-- **The wallet.** `billing.api.close_wallet` and `wallet_closed` come with M5 §3.3 (PR #160). Until then `wallet_refund` is always `null`, and the purge's wallet precondition is a zero wallet balance (`billing.api.balance`), reported as `wallet_not_closed`.
+- **The wallet** (wired 2026-12-01). `DELETE /v1/me` calls `billing.api.close_wallet` after every refusal (staff, open duties, fresh OTP), so money moves only when the deletion goes ahead. `wallet_refund` is that refund (`refund_id`, `amount_paise`), or `null` for an empty wallet or one no top-up can take back (all of it then goes to `unclaimed_balances`). A repeated `DELETE` answers the same refund (`billing.api.closing_refund`: the user's newest `account_deleted` refund from one minute before `requested_at`) and makes none. The purge's wallet precondition is `billing.api.wallet_closed` (balance 0 and no refund part `pending` or `sent`), reported as `wallet_not_closed`, so it waits for the refund to settle; a failed part goes to `unclaimed_balances` (M5 §3.3), so it cannot wait forever. Money that reached the wallet during the grace period (an issue's credit, say) is closed the same way by the purge before it checks. A second close of the same account (deleted again after "Keep my account") posts its unclaimed rest under its own ledger key.
 - **The partner payable check** (built 2026-11-11). For a user with partner records (`partners.api.partners_for_user`), `billing.api.partner_payable_open(partner_ids)` is true while any of their `partner_payable` balances is not 0 or a payout of theirs is `pending` or `processing` (a failed transfer would bring the money back). The purge then waits with `partner_payable_open`. Her last payout needs her bank document, which M8's eraser deletes, so the purge must come after it.
 - **One account at a time.** The job runs in one transaction that holds its advisory lock, so each account is purged inside its own savepoint. One account's failure rolls back only that account. The job's summary lists it under `failed` (with the error's type), and the next night tries again. `blocked` maps each user id to its reasons, and `overdue` lists the user ids blocked for more than 15 days.
 - **Files.** The purge makes every upload under `*/<user_id>/` due at once (`platform.files.expire_for_user`). The same night's `sweep_uploads` (04:13 IST) deletes the objects and their rows, so the purge itself makes no storage call.
@@ -404,6 +420,7 @@ Signing up again with the same phone after the purge creates a new user with a n
 | Status | Code | When |
 |---|---|---|
 | 409 | `identity.staff_account` | A staff role is still active; the problem carries `"roles"` |
+| 409 | `identity.deletion_blocked_open_duties` | A partner still holds a route, bags, tiffins or a bag being packed; the problem carries `"duties": [{ "kind", "count" }]` |
 | 401 | `auth.invalid_token` | Any call with a token from before the deletion request (§3.1) |
 | 403 | `identity.fresh_otp_required` | `DELETE /v1/me` from a session whose OTP sign-in (`auth_time`) is more than 5 minutes old (`max_age_s`) |
 | 409 | `identity.deletion_pending` | `POST /v1/auth/exchange` for an account whose deletion is scheduled, without `keep_account: true` (`purge_on`) |
@@ -415,7 +432,8 @@ Signing up again with the same phone after the purge creates a new user with a n
 | `DELETE /v1/me` → 202 `{ status: "scheduled", purge_on }` | Same, plus `requested_at` and `wallet_refund` (show "₹410 is on its way back to your UPI" when it is set) |
 | `leave(false)` signs out this device only | The server has signed out every device; the app only clears its local state and goes to `/login` |
 | Copy: "You have 30 days to change your mind by signing in again." | Matches: grace period of 30 days. Signing in during it gets 409 `identity.deletion_pending`: show "Keep my account?" (with `purge_on`), and on "Keep" repeat the exchange with `keep_account: true`; its `deletion_cancelled: true` shows the welcome-back note |
-| "Delete my account" calls `DELETE /v1/me` with the current session | Ask for the phone OTP again first and exchange it, then call `DELETE /v1/me` within 5 minutes; a 403 `identity.fresh_otp_required` sends the customer back to the OTP step |
+| "Delete my account" calls `DELETE /v1/me` with the current session | As built (2026-12-01): the app calls `DELETE /v1/me` with the current session; a 403 `identity.fresh_otp_required` asks "Confirm it's you", signs this phone out and opens the sign-in with `next` set to the same screen, where she taps "Delete my account" again within 5 minutes |
+| Customers only | Every role (`features/identity/DeleteAccount.jsx`): customers under Profile → Privacy, partners with their other account actions (`ProfileActions`: the earnings screen of captains, riders and kitchens, the packer's queue). A partner's text says her earnings are still paid; 409 `identity.deletion_blocked_open_duties` opens "Finish your work first" with one line per duty |
 | Copy: "your wallet balance is refunded to your UPI" | True for the refundable part; balance that cannot go back to a source (older than Razorpay's refund window) is kept for the customer to claim through support (M5 §3.3) |
 
 ### 3.6 Staff lookup, revoke and the hub's staff (drafted 2026-10-25, frozen on approval)

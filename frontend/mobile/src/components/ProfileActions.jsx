@@ -1,12 +1,17 @@
 import { Button } from "@gharbasket/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { DeleteAccount } from "@/features/identity/DeleteAccount.jsx";
 import { LOCALES, setLocale } from "@/i18n.js";
 import { useSession } from "@/lib/session.js";
 
 const LANGUAGE_NAMES = { "en-IN": "English", "hi-IN": "हिन्दी", "mr-IN": "मराठी" };
 
-/** Language, role switch and sign out: shared by the customer Profile tab and every field-role shell. */
+/**
+ * Language, role switch, sign out and delete account: every field role's account actions (the
+ * earnings screen of captains, riders and kitchens, the packer's queue, the kitchen's error
+ * screen). The customer Profile has its own rows and the same `DeleteAccount` under Privacy.
+ */
 export function ProfileActions() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -43,6 +48,7 @@ export function ProfileActions() {
       <Button variant="quiet" block onPress={() => leave(true)}>
         {t("profile.signOutAll")}
       </Button>
+      <DeleteAccount partner />
     </section>
   );
 }

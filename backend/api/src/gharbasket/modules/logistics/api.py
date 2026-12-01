@@ -8,6 +8,7 @@ M13's `track_order` reads `delivery_signals` (status, window, live estimate; M13
 """
 
 import uuid
+from datetime import date
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,6 +31,7 @@ __all__ = [
     "anonymise_for_user",
     "delivery_signals",
     "export_for_user",
+    "open_duties_for_user",
     "published_stop_order",
     "route_facts",
     "tentative_day",
@@ -51,3 +53,12 @@ async def anonymise_for_user(
     records go; user ids on handovers, deliveries, field events, routes and vehicles are nulled
     (the order history keeps the actor kind). Returns {table: rows} for the tombstone."""
     return await privacy.anonymise(session, user_id, household_id)
+
+
+async def open_duties_for_user(
+    session: AsyncSession, user_id: uuid.UUID, today: date
+) -> dict[str, int]:
+    """M1's deletion request (M1 §3.5): her routes on the road or published from `today`
+    (`rider_route`) and the bags in her hands as a captain (`captain_bags`), each with its count;
+    an empty dict when she holds nothing."""
+    return await privacy.open_duties(session, user_id, today)
