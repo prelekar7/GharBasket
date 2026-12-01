@@ -1,6 +1,10 @@
 // The rider's position while a route is in progress (M7 §3.3). In the Android app the community
 // background-geolocation plugin keeps a foreground service running, so updates continue with the
 // screen off or the app in the background (ADR-0034). On the web it is navigator.geolocation.
+//
+// The plugin never asks for the permission itself (`requestPermissions: false`): Google Play wants
+// the rider to see GharBasket's own disclosure first (features/logistics/disclosure.js), and only
+// then the Android prompt, through `requestLocationPermission`.
 import i18n from "@/i18n.js";
 import { NATIVE } from "@/lib/env.js";
 import { withPlugin } from "./platform.js";
@@ -62,9 +66,72 @@ function withTracker(use) {
   );
 }
 
+/** @typedef {"granted" | "prompt" | "denied"} LocationPermission `denied`: Android will not ask again, only Settings can allow it. */
+
 /**
- * Starts watching the position. Returns at once; the function it returns stops the watch (on the
- * phone, also when the stop comes before the plugin has finished starting).
+ * Capacitor's state of the plugin's `location` alias (ACCESS_FINE + ACCESS_COARSE) as one of three.
+ * `prompt-with-rationale` (refused once, Android may still ask) counts as `prompt`.
+ * @param {{ location?: string } | undefined} states
+ * @returns {LocationPermission}
+ */
+function toPermission(states) {
+  const state = states?.location;
+  if (state === "granted") return "granted";
+  if (state === "denied") return "denied";
+  return "prompt";
+}
+
+/**
+ * Capacitor's Plugin base class gives every plugin with an @Permission alias `checkPermissions`
+ * and `requestPermissions` (@capacitor/android Plugin.java); this plugin's types do not list them.
+ * @typedef {{
+ *   checkPermissions: () => Promise<{ location?: string }>,
+ *   requestPermissions: (options: { permissions: string[] }) => Promise<{ location?: string }>,
+ * }} PermissionMethods
+ */
+
+/**
+ * Whether the app may read the position, without asking. On the web it is always `granted`: the
+ * browser asks on its own, and a PWA has no location in the background to disclose.
+ * @returns {Promise<LocationPermission>}
+ */
+export async function locationPermission() {
+  if (!NATIVE) return "granted";
+  try {
+    return toPermission(
+      await withTracker((tracker) =>
+        /** @type {PermissionMethods} */ (/** @type {unknown} */ (tracker)).checkPermissions(),
+      ),
+    );
+  } catch {
+    return "prompt";
+  }
+}
+
+/**
+ * Shows Android's location prompt. Call it only after the rider has accepted the disclosure
+ * (features/logistics/disclosure.js). When Android will not ask again it answers `denied` at once.
+ * @returns {Promise<LocationPermission>}
+ */
+export async function requestLocationPermission() {
+  if (!NATIVE) return "granted";
+  try {
+    return toPermission(
+      await withTracker((tracker) =>
+        /** @type {PermissionMethods} */ (/** @type {unknown} */ (tracker)).requestPermissions({
+          permissions: ["location"],
+        }),
+      ),
+    );
+  } catch {
+    return "denied";
+  }
+}
+
+/**
+ * Starts watching the position. On the phone, call it only once `locationPermission` is `granted`:
+ * the plugin does not ask, it reports `denied`. Returns at once; the function it returns stops the
+ * watch (on the phone, also when the stop comes before the plugin has finished starting).
  * @param {{ onPing: (ping: Ping) => void, onError?: (error: TrackingError) => void }} handlers
  * @returns {() => void}
  */
@@ -106,7 +173,7 @@ function watchNative(onPing, onError) {
       {
         backgroundTitle: i18n.t("rider.location.notificationTitle"),
         backgroundMessage: i18n.t("rider.location.notificationBody"),
-        requestPermissions: true,
+        requestPermissions: false, // asked only after the disclosure (requestLocationPermission)
         stale: false,
         distanceFilter: DISTANCE_FILTER_M,
       },

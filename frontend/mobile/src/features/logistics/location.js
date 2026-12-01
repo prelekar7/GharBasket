@@ -5,6 +5,7 @@ import { ApiError, authHeaders, refresh, request } from "@/lib/api.js";
 import { API_BASE, MOCK, NATIVE } from "@/lib/env.js";
 import { startTracking } from "@/shared/native/backgroundLocation.js";
 import { withPlugin } from "@/shared/native/platform.js";
+import { acceptDisclosure, checkBeforeTracking } from "./disclosure.js";
 
 const EVERY_MS = 15_000;
 /** The server drops pings closer than 5 s, older than 10 min or worse than 200 m (M7 §3.3). */
@@ -13,8 +14,33 @@ const MAX_AGE_MS = 10 * 60_000;
 const BATCH = 20;
 const PATH = "/v1/riders/me/location";
 
-/** Whether the phone refused the location permission, so the route screen can offer Open settings. */
-export const useLocationStatus = create(() => ({ denied: false }));
+/**
+ * Where location sharing stands for the route in progress (disclosure.js `Phase`). The rider shell
+ * shows the disclosure sheet in `disclose`; the route screen's banner offers Share location in
+ * `declined` and Open settings in `denied`.
+ */
+export const useLocationStatus = create(() => ({
+  phase: /** @type {import("./disclosure.js").Phase} */ ("idle"),
+}));
+
+/** Continue on the disclosure sheet: only now does Android ask (disclosure.js). */
+export async function continueDisclosure() {
+  useLocationStatus.setState({ phase: "asking" });
+  const next = await acceptDisclosure();
+  // The route may have ended while Android was asking; then the answer is not needed.
+  if (useLocationStatus.getState().phase === "asking") useLocationStatus.setState({ phase: next });
+}
+
+/** Not now on the disclosure sheet (or swiped away): the route goes on without sharing. */
+export function declineDisclosure() {
+  if (useLocationStatus.getState().phase === "disclose")
+    useLocationStatus.setState({ phase: "declined" });
+}
+
+/** Share location on the banner after Not now: the disclosure again, then Android's prompt. */
+export function showDisclosure() {
+  useLocationStatus.setState({ phase: "disclose" });
+}
 
 /**
  * @typedef {import("@/shared/native/backgroundLocation.js").Ping} Ping
@@ -120,26 +146,45 @@ export function startPinging(routeId, { onDenied, post = postPings } = {}) {
 /**
  * While a route is in progress, sends the phone's position (POST /v1/riders/me/location, M7 §3.3).
  * Nothing is sent before start or after complete. On the phone it keeps going with the app in the
- * background (a notification shows while it does); a refused permission is published in
- * `useLocationStatus`, and coming back from the settings screen tries again.
+ * background (a notification shows while it does).
+ *
+ * On the phone the permission is only checked here, never asked: when it is not granted the phase
+ * becomes `disclose` and the rider shell shows the disclosure (disclosure.js), whose Continue asks
+ * Android. A refusal or Not now is published in `useLocationStatus` for the banner, and coming back
+ * from the settings screen checks again.
  * @param {string | undefined} routeId @param {boolean} active
  */
 export function useLocationPings(routeId, active) {
   const [attempt, setAttempt] = useState(0);
-  const denied = useLocationStatus((s) => s.denied);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` restarts tracking after the rider comes back from Settings
+  const phase = useLocationStatus((s) => s.phase);
+  const on = !!routeId && active;
+  // The phase belongs to one route in progress: it starts over when the route ends or changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new route id starts the phase over
   useEffect(() => {
-    if (!active || !routeId) return;
-    const stop = startPinging(routeId, {
-      onDenied: () => useLocationStatus.setState({ denied: true }),
+    if (!on) return;
+    return () => useLocationStatus.setState({ phase: "idle" });
+  }, [routeId, on]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` checks again after the rider comes back from Settings
+  useEffect(() => {
+    if (!on) return;
+    let current = true;
+    checkBeforeTracking(useLocationStatus.getState().phase).then((next) => {
+      if (current) useLocationStatus.setState({ phase: next });
     });
     return () => {
-      stop();
-      useLocationStatus.setState({ denied: false });
+      current = false;
     };
-  }, [routeId, active, attempt]);
+  }, [routeId, on, attempt]);
+  const tracking = on && phase === "tracking";
   useEffect(() => {
-    if (!denied) return;
+    if (!tracking || !routeId) return;
+    return startPinging(routeId, {
+      onDenied: () => useLocationStatus.setState({ phase: "denied" }),
+    });
+  }, [routeId, tracking]);
+  const off = on && (phase === "denied" || phase === "declined");
+  useEffect(() => {
+    if (!off) return;
     // Only a leave-and-return counts (to Settings), not the resume that follows the permission dialog.
     let left = false;
     const retry = () => {
@@ -148,5 +193,5 @@ export function useLocationPings(routeId, active) {
     };
     document.addEventListener("visibilitychange", retry);
     return () => document.removeEventListener("visibilitychange", retry);
-  }, [denied]);
+  }, [off]);
 }
