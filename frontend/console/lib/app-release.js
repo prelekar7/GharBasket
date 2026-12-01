@@ -1,6 +1,6 @@
 /**
- * The newest Android app (APK) for the public download page (/download) and its permanent link
- * (/download/android). Each version is a GitHub release of this repository tagged `android-v<x.y.z>`
+ * The newest Android app (APK) for the homepage's "get the app" block (components/public/GetTheApp.jsx)
+ * and its permanent link (/download/android). Each version is a GitHub release of this repository tagged `android-v<x.y.z>`
  * with one asset, `GharBasket.apk` (handbook 12.10). The repository's own "latest" release is the
  * handbook, so the Android ones are found by their tag, never by GitHub's "latest".
  *
