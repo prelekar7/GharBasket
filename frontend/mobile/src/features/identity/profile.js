@@ -220,6 +220,22 @@ export const fileSize = (bytes) =>
 export const DUTY_KINDS = ["rider_route", "captain_bags", "kitchen_tiffins", "packing"];
 
 /**
+ * The link on gharbasket.co.in/delete-account (Google Play's data safety form): it signs in if
+ * needed, then opens the delete question (routes/_auth/delete-account.jsx).
+ */
+export const DELETE_ACCOUNT_PATH = "/delete-account";
+
+/**
+ * Profile's `?delete=1`: open the "Delete your account?" question straight away.
+ * @param {Record<string, unknown>} search
+ * @returns {{ delete?: 1 }}
+ */
+export function deleteSearch(search) {
+  const asked = search.delete;
+  return asked === 1 || asked === "1" || asked === true ? { delete: 1 } : {};
+}
+
+/**
  * Delete the account after a 30-day grace period (DELETE /v1/me, M1 §3.5, DPDP). Bound to the
  * app's query client, so it also works where no provider is mounted (a field role's error screen).
  */

@@ -20,6 +20,7 @@ import { Route as WelcomeRouteImport } from "./routes/welcome"
 import { Route as AuthCustomerRouteImport } from "./routes/_auth/_customer"
 import { Route as AuthAssistantRouteImport } from "./routes/_auth/assistant"
 import { Route as AuthCaptainRouteImport } from "./routes/_auth/captain"
+import { Route as AuthDeleteAccountRouteImport } from "./routes/_auth/delete-account"
 import { Route as AuthKitchenRouteImport } from "./routes/_auth/kitchen"
 import { Route as AuthPackerRouteImport } from "./routes/_auth/packer"
 import { Route as AuthRiderRouteImport } from "./routes/_auth/rider"
@@ -128,6 +129,11 @@ const AuthAssistantRoute = AuthAssistantRouteImport.update({
 const AuthCaptainRoute = AuthCaptainRouteImport.update({
   id: "/captain",
   path: "/captain",
+  getParentRoute: () => AuthRoute,
+})
+const AuthDeleteAccountRoute = AuthDeleteAccountRouteImport.update({
+  id: "/delete-account",
+  path: "/delete-account",
   getParentRoute: () => AuthRoute,
 })
 const AuthKitchenRoute = AuthKitchenRouteImport.update({
@@ -499,6 +505,7 @@ const AuthRouteChildren = {
   AuthCustomerRoute: AuthCustomerRouteWithChildren,
   AuthAssistantRoute: AuthAssistantRoute,
   AuthCaptainRoute: AuthCaptainRouteWithChildren,
+  AuthDeleteAccountRoute: AuthDeleteAccountRoute,
   AuthKitchenRoute: AuthKitchenRouteWithChildren,
   AuthPackerRoute: AuthPackerRouteWithChildren,
   AuthRiderRoute: AuthRiderRouteWithChildren,

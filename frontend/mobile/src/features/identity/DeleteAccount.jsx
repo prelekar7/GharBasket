@@ -19,16 +19,19 @@ import { DUTY_KINDS, useDeleteAccount } from "./profile.js";
  * - 403 `identity.fresh_otp_required`: the sign-in is older than 5 minutes; she signs in again
  *   with a new code and comes back to this screen to delete;
  * - 409 `identity.staff_account`: an admin removes staff roles first.
- * @param {{ partner?: boolean }} props `partner`: the partner text (earnings still paid) instead
- *   of the customer's (box stops, wallet refunded).
+ * @param {{ partner?: boolean, ask?: boolean }} props `partner`: the partner text (earnings still
+ *   paid) instead of the customer's (box stops, wallet refunded). `ask`: open the question at once
+ *   (Profile's `?delete=1`, from the /delete-account link).
  */
-export function DeleteAccount({ partner = false }) {
+export function DeleteAccount({ partner = false, ask = false }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const signOut = useSession((s) => s.signOut);
   const deleteAccount = useDeleteAccount();
-  const [step, setStep] = useState(/** @type {"confirm" | "reauth" | "blocked" | null} */ (null));
+  const [step, setStep] = useState(
+    /** @type {"confirm" | "reauth" | "blocked" | null} */ (ask ? "confirm" : null),
+  );
   const [duties, setDuties] = useState(/** @type {Duty[]} */ ([]));
   const lang = i18n.resolvedLanguage ?? "en-IN";
 
