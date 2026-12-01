@@ -10,6 +10,8 @@ const PUBLIC_EXACT = new Set([
   "/refund-policy",
   "/contact",
   "/delete-account",
+  "/download",
+  "/download/android",
   "/robots.txt",
   "/sitemap.xml",
   "/not-staff",
