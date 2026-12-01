@@ -291,6 +291,11 @@ async def test_the_build_writes_one_file_with_each_section_and_get_links_it(
     link = urlsplit(ready["download"]["url"])
     assert link.path == f"/gb-private/{key}"
     assert parse_qs(link.query)["X-Amz-Expires"] == ["300"]
+    # The phone saves it as a file instead of showing the JSON in a browser tab.
+    ready_day = datetime.fromisoformat(ready["ready_at"]).strftime("%Y-%m-%d")
+    assert parse_qs(link.query)["response-content-disposition"] == [
+        f'attachment; filename="gharbasket-data-{ready_day}.json"'
+    ]
     assert ready["download"]["size_bytes"] == len(s3.objects[key][1])
     ready_at = datetime.fromisoformat(ready["ready_at"])
     assert datetime.fromisoformat(ready["expires_at"]) == ready_at + timedelta(days=7)

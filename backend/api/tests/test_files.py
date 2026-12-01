@@ -348,6 +348,16 @@ async def test_signed_get_links_last_5_minutes_and_head_reads_the_object(
     assert down.value.status == 503 and down.value.code == "platform.storage_unavailable"
 
 
+def test_signed_get_can_ask_the_browser_to_save_the_file(store: ObjectStore) -> None:
+    key = f"data_export/{ME}/0199a1b2-0000-7000-8000-000000000abc.json"
+
+    plain = parse_qs(urlsplit(store.signed_get(key)).query)
+    saved = parse_qs(urlsplit(store.signed_get(key, download_name="data.json")).query)
+
+    assert "response-content-disposition" not in plain
+    assert saved["response-content-disposition"] == ['attachment; filename="data.json"']
+
+
 async def test_clean_rewrites_a_photo_without_its_location_and_keeps_the_signed_size(
     store: ObjectStore, s3: FakeS3
 ) -> None:
