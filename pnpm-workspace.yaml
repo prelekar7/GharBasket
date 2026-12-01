@@ -20,6 +20,9 @@ allowBuilds:
 # Remove once msw's own range resolves a patched vite.
 overrides:
   "msw>vite": 8.3.5
+  # GHSA-ghv9-86vm-4v8m (critical; Windows-only command injection) via
+  # @vercel/functions > @vercel/oidc > @vercel/cli-exec > execa. Remove once execa resolves cross-spawn >=7.1.
+  "cross-spawn@>=7.0.0 <7.1.0": ^7.1.0
 
 # `pnpm audit` (CI job "Dependency audit", scripts/dependency-audit.sh): high and critical
 # advisories fail. An accepted advisory goes under `ignore` as its GHSA ID with a comment: the
