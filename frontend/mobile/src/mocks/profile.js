@@ -15,6 +15,11 @@ export const PUSH_TOKEN_KEY = "gb-mock-push-token";
 
 /** @typedef {{ id: string, platform: "android" | "web", signed_in_at: string, last_seen_at: string, current: boolean }} Device */
 
+/** Mock-only: a JSON list of { kind, count } that DELETE /v1/me refuses with (open duties). */
+export const OPEN_DUTIES_KEY = "gb-mock-open-duties";
+/** Mock-only: when set, DELETE /v1/me asks for a fresh OTP sign-in first. */
+export const STALE_OTP_KEY = "gb-mock-stale-otp";
+
 const EXPORT_KEY = "gb-mock-data-export";
 /** How long the mock export takes to build, in ms (a few seconds, so the screen can be walked through). */
 const EXPORT_BUILD_MS = 4000;
@@ -165,9 +170,33 @@ export const profileHandlers = [
       : problem(404, "identity.export_not_found", "No data export was asked for yet.");
   }),
 
-  // Deletion has a grace period before the purge job removes the account (M1, DPDP).
+  // Deletion has a grace period before the purge job removes the account (M1 §3.5, DPDP). Mock
+  // only: `gb-mock-open-duties` (a JSON list of { kind, count }) makes it refuse a partner with
+  // work still open, and `gb-mock-stale-otp` asks for a fresh sign-in first.
   http.delete("*/v1/me", ({ request }) => {
     if (!caller(request)) return problem(401, "auth.invalid_token", "Sign in again");
-    return HttpResponse.json({ status: "scheduled", purge_on: "2026-11-02" }, { status: 202 });
+    const duties = JSON.parse(localStorage.getItem(OPEN_DUTIES_KEY) ?? "[]");
+    if (duties.length)
+      return problem(
+        409,
+        "identity.deletion_blocked_open_duties",
+        "You still have work that others depend on.",
+        { duties },
+      );
+    if (localStorage.getItem(STALE_OTP_KEY))
+      return problem(403, "identity.fresh_otp_required", "Enter the code again.", {
+        max_age_s: 300,
+      });
+    const purgeOn = new Date(`${todayIst()}T12:00:00Z`);
+    purgeOn.setUTCDate(purgeOn.getUTCDate() + 30);
+    return HttpResponse.json(
+      {
+        status: "scheduled",
+        requested_at: new Date().toISOString(),
+        purge_on: purgeOn.toISOString().slice(0, 10),
+        wallet_refund: null,
+      },
+      { status: 202 },
+    );
   }),
 ];
