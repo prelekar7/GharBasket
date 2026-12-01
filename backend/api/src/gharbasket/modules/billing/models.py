@@ -201,7 +201,10 @@ class PaymentWebhook(Base):
     """Every webhook delivery, stored once by Razorpay's event id (they arrive at least once)."""
 
     __tablename__ = "payment_webhooks"
-    __table_args__ = ({"schema": SCHEMA},)
+    __table_args__ = (
+        Index(None, "received_at"),  # purge_payment_webhooks finds rows past 180 days
+        {"schema": SCHEMA},
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=text("uuidv7()"))
     provider: Mapped[str] = mapped_column(String(16))

@@ -6,9 +6,12 @@ from typing import Any
 import httpx2
 import pytest
 from redis.asyncio import Redis
+from sqlalchemy import ColumnElement, delete, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gharbasket.main import create_app
 from gharbasket.platform.db import get_session
+from gharbasket.platform.models import AuditEntry
 from gharbasket.platform.valkey import create_valkey
 
 from ..commit_guard import CommitGuard
@@ -17,6 +20,17 @@ from .fake_firebase import FakeGoogle
 
 ANDROID = {"platform": "android", "push_token": None}
 ClientFactory = Callable[..., httpx2.AsyncClient]
+TRIGGER = "platform.audit_log {} TRIGGER audit_log_append_only"
+
+
+async def delete_test_audit(session: AsyncSession, *where: ColumnElement[bool]) -> None:
+    """Remove the audit entries a test committed, in the caller's transaction. The audit log is
+    append-only (a trigger refuses to delete a row younger than 3 years), so the trigger is off
+    for this transaction only: ALTER TABLE is transactional, and each test worker has its own
+    database."""
+    await session.execute(text(f"ALTER TABLE {TRIGGER.format('DISABLE')}"))
+    await session.execute(delete(AuditEntry).where(*where))
+    await session.execute(text(f"ALTER TABLE {TRIGGER.format('ENABLE')}"))
 
 
 @pytest.fixture

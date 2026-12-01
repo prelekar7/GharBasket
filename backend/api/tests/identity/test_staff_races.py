@@ -17,6 +17,8 @@ from gharbasket.platform.db import create_engine
 from gharbasket.platform.errors import ProblemError
 from gharbasket.platform.models import AuditEntry
 
+from .conftest import delete_test_audit
+
 pytestmark = [pytest.mark.anyio, pytest.mark.services]
 
 
@@ -45,11 +47,10 @@ async def phones(engine: AsyncEngine) -> AsyncIterator[list[str]]:
                 )
             ).scalars()
         )
-        await session.execute(
-            delete(AuditEntry).where(
-                AuditEntry.entity_id.in_([str(i) for i in [*ids, *grants]])
-                | AuditEntry.actor_user_id.in_([a for a in actors if a is not None])
-            )
+        await delete_test_audit(
+            session,
+            AuditEntry.entity_id.in_([str(i) for i in [*ids, *grants]])
+            | AuditEntry.actor_user_id.in_([a for a in actors if a is not None]),
         )
         await session.execute(delete(PendingRoleGrant).where(PendingRoleGrant.id.in_(grants)))
         await session.execute(delete(UserRole).where(UserRole.user_id.in_(ids)))

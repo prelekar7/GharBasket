@@ -144,7 +144,7 @@ Details are in D24 ([ADR-0024](../adr/0024-sign-in-firebase-otp-own-tokens.md)).
 | Payment card data | Never touches our servers (Razorpay hosted checkout) |
 | Logs | structlog with a PII scrubber, run last on every line (M0 §6.4). By pattern, anywhere in the text, including tracebacks: phone numbers, e-mail addresses, JWTs, bearer and basic credentials, and connection-string passwords. By field name, at any depth: names (`full_name`, `display_name` …) and addresses (`address`, `line1`, `flat`, `landmark` …). A bare `name` is masked inside logged data, but not as a top-level field, where it names code. Free-text names cannot be found by pattern, so code never passes people's names or addresses to a logger as text (handbook 11 §11.7). The access log has the path only, never the query string. Assistant messages scrubbed in the API (phones, e-mails, Aadhaar, PIN codes, addresses, the household's own names) before they are stored or sent to the ML service |
 | Backups | Staging is a Neon child branch with no point-in-time restore: `before-demo-*` restore points, and a daily `pg_dump` (kept 30 days) to the private R2 bucket `gb-staging-backups` (handbook 12 §12.4). The dump holds personal data, so the bucket stays private and its token covers that bucket only |
-| Retention | GPS pings 90 days; WhatsApp webhook events 180 days (Razorpay webhook payloads: no purge job yet, redacted at account purge); audit log 3 years (no purge job yet); delivery-proof photos 90 days after the delivery date; issue and donation photos 90 days (after resolution, pickup or cancellation); NGO hand-off photos 3 years (`handoffs.py`); deleted accounts purged within 30 days. The public notice (`docs/legal/privacy.md` §6) must match this row |
+| Retention | Each enforced by a daily job (`infra/jobs/schedule.yaml`) or a delete date on the file: GPS pings 90 days (`purge_gps_pings`); webhook payloads 180 days (Razorpay's by `purge_payment_webhooks`, WhatsApp's by `purge_notifications`); audit log 3 years (`purge_audit_log`); delivery-proof photos 90 days after the delivery date; issue and donation photos 90 days (after resolution, pickup or cancellation); NGO hand-off photos 3 years (`handoffs.py`); deleted accounts purged after the 30-day grace (`purge_deleted_users`) |
 
 ## 13.6 Privacy — DPDP Act 2023 and DPDP Rules 2025
 
@@ -205,7 +205,7 @@ In the prototype, KYC checks are **simulated** (no real document verification AP
 
 ## 13.11 Audit log
 
-`platform.audit_log` records every privileged action: price changes, KYC decisions, refunds and manual ledger adjustments, role grants, data exports and deletions. Each row stores actor, role, scope, action, before/after summary and timestamp. Rows are append-only.
+`platform.audit_log` records every privileged action: price changes, KYC decisions, refunds and manual ledger adjustments, role grants, data exports and deletions. Each row stores actor, role, scope, action, before/after summary and timestamp. Rows are append-only, enforced in the database since 1 Dec 2026: the trigger `audit_log_append_only` refuses every UPDATE and every DELETE of a row younger than 3 years. The one exception is the retention purge, `purge_audit_log` (daily 04:03 IST), which deletes rows older than 3 years in batches (M0 §6). TRUNCATE is not caught by the trigger and is never used on this table.
 
 ## Decisions & open questions
 
