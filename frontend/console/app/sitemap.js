@@ -9,6 +9,5 @@ export default function sitemap() {
     { url: `${SITE_URL}/refund-policy`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/contact`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/delete-account`, changeFrequency: "yearly", priority: 0.3 },
-    { url: `${SITE_URL}/download`, changeFrequency: "weekly", priority: 0.8 },
   ];
 }
