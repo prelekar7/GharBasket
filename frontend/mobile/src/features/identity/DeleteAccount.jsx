@@ -19,11 +19,18 @@ import { DUTY_KINDS, useDeleteAccount } from "./profile.js";
  * - 403 `identity.fresh_otp_required`: the sign-in is older than 5 minutes; she signs in again
  *   with a new code and comes back to this screen to delete;
  * - 409 `identity.staff_account`: an admin removes staff roles first.
- * @param {{ partner?: boolean, ask?: boolean }} props `partner`: the partner text (earnings still
- *   paid) instead of the customer's (box stops, wallet refunded). `ask`: open the question at once
- *   (Profile's `?delete=1`, from the /delete-account link).
+ *
+ * Someone who signed in but never finished sign-up (no household yet) is always sent back to
+ * onboarding by the route guards, so every onboarding screen offers this too (`onboarding`): a
+ * small quiet link and a text that does not talk about a box she never had. The server needs no
+ * household or partner record for it. After a stale code she signs in again and lands back on the
+ * onboarding screen she was on (or the first one, as the draft is cleared on sign-out).
+ * @param {{ partner?: boolean, onboarding?: boolean, ask?: boolean }} props `partner`: the
+ *   partner text (earnings still paid) instead of the customer's (box stops, wallet refunded).
+ *   `onboarding`: the small link and the text for someone who has not finished signing up. `ask`:
+ *   open the question at once (Profile's `?delete=1`, from the /delete-account link).
  */
-export function DeleteAccount({ partner = false, ask = false }) {
+export function DeleteAccount({ partner = false, onboarding = false, ask = false }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -73,8 +80,9 @@ export function DeleteAccount({ partner = false, ask = false }) {
   return (
     <>
       <Button
-        variant="danger"
+        variant={onboarding ? "quiet" : "danger"}
         block
+        className={onboarding ? "text-fg-secondary underline" : undefined}
         isPending={deleteAccount.isPending}
         onPress={() => setStep("confirm")}
       >
@@ -90,7 +98,13 @@ export function DeleteAccount({ partner = false, ask = false }) {
         onOpenChange={closed("confirm")}
         onConfirm={remove}
       >
-        {t(partner ? "profile.deletePartnerBody" : "profile.deleteBody")}
+        {t(
+          onboarding
+            ? "profile.deleteOnboardingBody"
+            : partner
+              ? "profile.deletePartnerBody"
+              : "profile.deleteBody",
+        )}
       </Dialog>
 
       <Dialog
