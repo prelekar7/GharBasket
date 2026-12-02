@@ -257,6 +257,23 @@ async def purge_audit_log(ctx: JobContext) -> dict[str, Any]:
     return {"deleted": deleted, "more": more}
 
 
+# Sent events are kept 30 days for debugging, then deleted: their payloads carry user, household
+# and order ids, so they must not outlive an account purge for long (handbook 13 §13.5). Only sent
+# rows go; an unsent event, whatever its attempts, is still waiting for its consumers.
+OUTBOX_RETENTION = text("interval '30 days'")
+
+
+@job("purge_sent_outbox", "Delete outbox events sent more than 30 days ago, in batches")
+async def purge_sent_outbox(ctx: JobContext) -> dict[str, Any]:
+    # `sent_at` is the wall clock, so a run for a later time (by hand) still cuts at the
+    # database's now, as `purge_audit_log` does.
+    cutoff = func.least(ctx.scheduled_for, func.now()) - OUTBOX_RETENTION
+    deleted, more = await delete_in_batches(
+        ctx.session, OutboxEvent, OutboxEvent.sent_at.is_not(None), OutboxEvent.sent_at < cutoff
+    )
+    return {"deleted": deleted, "more": more}
+
+
 @job(
     "sweep_uploads",
     "Delete uploads never claimed within 24 hours, and claimed ones past delete_after",

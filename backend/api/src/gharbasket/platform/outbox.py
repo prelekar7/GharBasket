@@ -10,7 +10,9 @@ How events travel (ADR-0021, no broker):
 - the `outbox_sweep` job (platform.jobs) picks up what that missed: a restart, or a failed
   handler (retried with backoff).
 
-An event with no consumer is marked sent: the outbox is a delivery queue, not a replay log.
+An event with no consumer is marked sent: the outbox is a delivery queue, not a replay log. Sent
+rows are deleted 30 days after `sent_at` (`purge_sent_outbox`, platform.jobs), so a consumer keeps
+what it needs to stay idempotent in its own tables, never by looking an old event up here.
 That is only safe once every module's consumers are registered, so `relay` refuses to run until
 `gharbasket.modules.registry.load_modules()` has been called in this process (the app factory and
 every tool that relays do): it raises `ConsumersNotLoadedError` and leaves every event pending, to
