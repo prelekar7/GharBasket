@@ -396,9 +396,16 @@ async def test_the_purge_erases_the_account_and_keeps_the_ledger(
     ahead = await run_job(
         db_session, "purge_deleted_users", settings=SETTINGS, scheduled_for=ist_day(purge_on)
     )
-    assert ahead.summary == {"purged": 0, "blocked": {}, "overdue": [], "failed": {}}
+    nothing = {
+        "purged": 0,
+        "blocked": {},
+        "overdue": [],
+        "failed": {},
+        "firebase": {"deleted": 0, "pending": [], "error": None},  # off on a developer machine
+    }
+    assert ahead.summary == nothing
     early = await purge(db_session, purge_on - timedelta(days=1))
-    assert early == {"purged": 0, "blocked": {}, "overdue": [], "failed": {}}
+    assert early == nothing
     assert await db_session.get(User, user_id) is not None
 
     assert (await purge(db_session, purge_on))["purged"] == 1

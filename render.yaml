@@ -120,8 +120,9 @@ services:
       # more left), which the model assumes. The kill switch is this value.
       - key: PANTRY_TWIN_ENABLED
         value: "true"
-      # Push (M11): the Firebase service account key file's JSON as one value, from Infisical.
-      # Unset: pushes are skipped and the in-app inbox still gets every message.
+      # Push (M11) and the purge's Firebase user deletion (M1 §3.5): the Firebase service
+      # account key file's JSON as one value, from Infisical. Unset: pushes are skipped and
+      # the in-app inbox still gets every message; account purges wait.
       - key: FCM_SERVICE_ACCOUNT
         sync: false
       # Private uploads (M0 §3.1) on Cloudflare R2: from Infisical `staging`. Without them,

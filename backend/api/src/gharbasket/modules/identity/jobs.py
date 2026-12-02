@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gharbasket.modules.assistant import api as assistant_api
@@ -24,7 +24,7 @@ from gharbasket.modules.billing import api as billing_api
 from gharbasket.modules.community import api as community_api
 from gharbasket.modules.hub_ops import api as hub_ops_api
 from gharbasket.modules.identity import api as identity_api
-from gharbasket.modules.identity import deletion, events, service, staff_admin
+from gharbasket.modules.identity import deletion, events, purge_firebase, service, staff_admin
 from gharbasket.modules.identity.exports import KEEP, MAX_ATTEMPTS
 from gharbasket.modules.identity.models import DataExport, Deletion
 from gharbasket.modules.identity.partner_roles import sync_partner_role
@@ -34,7 +34,7 @@ from gharbasket.modules.notifications import api as notifications_api
 from gharbasket.modules.orders import api as orders_api
 from gharbasket.modules.partners import api as partners_api
 from gharbasket.modules.subscriptions import api as subscriptions_api
-from gharbasket.platform import files
+from gharbasket.platform import files, ops
 from gharbasket.platform.jobs import JobContext, job
 from gharbasket.platform.models import OutboxEvent
 from gharbasket.platform.outbox import publish, subscribe
@@ -216,7 +216,12 @@ async def _blockers(
     return reasons
 
 
-async def purge(session: AsyncSession, gone: Deletion, now: datetime) -> list[str]:
+async def purge(
+    session: AsyncSession,
+    gone: Deletion,
+    now: datetime,
+    firebase: purge_firebase.FirebaseStep | None = None,
+) -> list[str]:
     """Erase one account, or record why it must wait; the caller owns the savepoint."""
     household_id = await deletion.household_id_of(session, gone.user_id)
     if await billing_api.balance(session, gone.user_id) > 0:
@@ -226,9 +231,19 @@ async def purge(session: AsyncSession, gone: Deletion, now: datetime) -> list[st
     gone.blocked_reasons = await _blockers(session, gone.user_id, household_id)
     if gone.blocked_reasons:
         return gone.blocked_reasons
-    gone.counts = {
+    # The Firebase user goes first: the phone number is the only way to find it.
+    signed_in = None
+    if firebase is not None:
+        signed_in = await purge_firebase.before_purge(session, gone.user_id, firebase)
+        if isinstance(signed_in, str):
+            gone.blocked_reasons = [signed_in]
+            return gone.blocked_reasons
+    counts: dict[str, Any] = {
         module: await erase(session, gone.user_id, household_id) for module, erase in ERASERS
     }
+    if signed_in is not None:
+        counts[purge_firebase.KEY] = signed_in
+    gone.counts = counts
     gone.purged_at = now
     household = None if household_id is None else str(household_id)
     payload = {"user_id": str(gone.user_id), "household_id": household}
@@ -240,25 +255,62 @@ async def purge(session: AsyncSession, gone: Deletion, now: datetime) -> list[st
 async def purge_deleted_users(ctx: JobContext) -> dict[str, Any]:
     # Never later than now: a run dated in the future must not purge before the grace ends.
     today = min(ctx.scheduled_for, datetime.now(UTC)).astimezone(deletion.IST).date()
-    due = await ctx.session.scalars(
-        deletion.purge_due(today).limit(PURGE_BATCH).with_for_update(skip_locked=True)
-    )
     summary: dict[str, Any] = {"purged": 0, "blocked": {}, "overdue": [], "failed": {}}
-    for gone in due.all():
-        user = str(gone.user_id)  # the tombstone's id: it leads to nobody once purged
-        try:
-            async with ctx.session.begin_nested():  # one account's failure stops only that one
-                reasons = await purge(ctx.session, gone, datetime.now(UTC))
-        except Exception as exc:
-            await ctx.session.refresh(gone)  # the savepoint's rollback expired it
+    async with purge_firebase.firebase_step(ctx) as firebase:
+        # Earlier nights' Firebase users first: each still holds a phone number.
+        deleted, pending = await purge_firebase.retry_pending(ctx.session, firebase)
+        due = await ctx.session.scalars(
+            deletion.purge_due(today).limit(PURGE_BATCH).with_for_update(skip_locked=True)
+        )
+        for gone in due.all():
+            user = str(gone.user_id)  # the tombstone's id: it leads to nobody once purged
+            try:
+                async with ctx.session.begin_nested():  # one account's failure stops only it
+                    reasons = await purge(ctx.session, gone, datetime.now(UTC), firebase)
+            except Exception as exc:
+                await ctx.session.refresh(gone)  # the savepoint's rollback expired it
+                gone.last_attempt_on = today
+                summary["failed"][user] = type(exc).__name__
+                continue
             gone.last_attempt_on = today
-            summary["failed"][user] = type(exc).__name__
-            continue
-        gone.last_attempt_on = today
-        if not reasons:
-            summary["purged"] += 1
-            continue
-        summary["blocked"][user] = reasons
-        if gone.purge_on + OVERDUE < today:
-            summary["overdue"].append(user)
+            if not reasons:
+                summary["purged"] += 1
+                signed_in = (gone.counts or {}).get(purge_firebase.KEY) or {}
+                deleted += signed_in.get("users", 0)
+                if "pending_uid" in signed_in:
+                    pending.append(user)
+                continue
+            summary["blocked"][user] = reasons
+            if gone.purge_on + OVERDUE < today:
+                summary["overdue"].append(user)
+    # Firebase users deleted in this run, the purged accounts whose user is still to delete, and
+    # the run's first Firebase failure (a status and Google's code, never personal data).
+    summary["firebase"] = {"deleted": deleted, "pending": pending, "error": firebase.failure}
     return summary
+
+
+@ops.probe("identity.firebase_users")
+async def firebase_users_left(session: AsyncSession, now: datetime) -> list[str]:
+    """Accounts whose purge waits on Firebase, and purged ones whose Firebase user is still
+    there: each keeps a phone number we promised to delete (spec §3.5)."""
+    waiting = await session.scalar(
+        select(func.count())
+        .select_from(Deletion)
+        .where(
+            Deletion.purged_at.is_(None),
+            Deletion.cancelled_at.is_(None),
+            Deletion.blocked_reasons.overlap(
+                [purge_firebase.UNAVAILABLE, purge_firebase.NOT_CONFIGURED]
+            ),
+        )
+    )
+    pending = await session.scalar(
+        select(func.count()).select_from(Deletion).where(purge_firebase.pending())
+    )
+    fix = "the service account in FCM_SERVICE_ACCOUNT needs roles/firebaseauth.admin"
+    problems = []
+    if waiting:
+        problems.append(f"{waiting} account deletion(s) wait on Firebase Authentication ({fix})")
+    if pending:
+        problems.append(f"{pending} purged account(s) still have a Firebase user ({fix})")
+    return problems

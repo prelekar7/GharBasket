@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gharbasket.modules.identity import api as identity_api
 from gharbasket.modules.identity.models import User
-from gharbasket.modules.notifications.fcm import FcmClient
+from gharbasket.platform.google_auth import AccessTokens
 
 from .. import seed_cache as cached
 
@@ -73,9 +73,9 @@ def service_account(rsa_key: rsa.RSAPrivateKey) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def fresh_fcm_tokens() -> Iterator[None]:
     """Access tokens are cached per service account across clients: none leak between tests."""
-    FcmClient._tokens.clear()  # pyright: ignore[reportPrivateUsage]
+    AccessTokens.clear()
     yield
-    FcmClient._tokens.clear()  # pyright: ignore[reportPrivateUsage]
+    AccessTokens.clear()
 
 
 class FakeFcm:
