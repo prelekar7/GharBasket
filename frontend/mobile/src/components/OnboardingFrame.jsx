@@ -3,6 +3,7 @@ import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { DeleteAccount } from "@/features/identity/DeleteAccount.jsx";
 import { HOUSEHOLD_STEPS, useOnboardingDraft } from "@/features/onboarding/draft.js";
 
 /**
@@ -10,6 +11,9 @@ import { HOUSEHOLD_STEPS, useOnboardingDraft } from "@/features/onboarding/draft
  * pinned to the bottom.
  * `step` (1–5) adds the "Household · Step N of 5" progress bar of designs Hf07–Hf11.
  * `back={false}` hides the back button on the last screen, where there is nothing to go back to (Hf15).
+ * Every other screen ends with a small "Delete my account": until the household exists the route
+ * guards keep sending the person back here, so this is her only way to Google Play's in-app
+ * account deletion. Not shown while Profile edits a saved household (Profile has it).
  * @param {{ children: import("react").ReactNode, footer?: import("react").ReactNode, step?: number, back?: boolean }} props
  */
 export function OnboardingFrame({ children, footer, step, back = true }) {
@@ -45,6 +49,11 @@ export function OnboardingFrame({ children, footer, step, back = true }) {
       )}
       {children}
       {footer && <div className="mt-auto flex flex-col gap-2 pt-2">{footer}</div>}
+      {back && !editing && (
+        <div className={footer ? undefined : "mt-auto"}>
+          <DeleteAccount onboarding />
+        </div>
+      )}
     </main>
   );
 }

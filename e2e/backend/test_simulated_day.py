@@ -799,12 +799,15 @@ def test_the_night_housekeeping_jobs_run_clean(app: App, day: Day, loop: Runner)
         ):
             await app.job(name, ist(day.t, hour, minute))
         out["audit"] = await app.job("purge_audit_log", ist(day.t, 4, 3))
+        out["outbox"] = await app.job("purge_sent_outbox", ist(day.t, 4, 3))
         out["webhooks"] = await app.job("purge_payment_webhooks", ist(day.t, 4, 33))
 
     step(loop, ist(day.t, 4, 0), go())
     assert out["pings"] == {"deleted": 0, "partitions_dropped": 0}, out  # no rider sent a ping
-    # The simulated weeks are far inside 3 years and 180 days: the purges find nothing to delete.
+    # The simulated weeks are far inside 3 years, 180 days and 30 days (their events were sent
+    # minutes ago): the purges find nothing to delete.
     assert out["audit"] == {"deleted": 0, "more": False}, out
+    assert out["outbox"] == {"deleted": 0, "more": False}, out
     assert out["webhooks"] == {"deleted": 0, "more": False}, out
     # The simulated weeks delivered boxes within its 35 days, and their households signed up.
     assert out["analytics"]["read"]["orders"] > 0, out["analytics"]

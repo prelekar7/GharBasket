@@ -7,7 +7,11 @@ const startTracking = vi.fn((/** @type {typeof handlers} */ h) => {
   handlers = h;
   return stopTracking;
 });
-vi.mock("@/shared/native/backgroundLocation.js", () => ({ startTracking }));
+vi.mock("@/shared/native/backgroundLocation.js", () => ({
+  startTracking,
+  locationPermission: async () => "granted",
+  requestLocationPermission: async () => "granted",
+}));
 
 const httpPost = vi.fn();
 vi.mock("@capacitor/core", () => ({ CapacitorHttp: { post: httpPost } }));

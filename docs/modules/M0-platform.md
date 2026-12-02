@@ -87,7 +87,7 @@ Purposes, limits and retention below were confirmed by the owner on 2026-10-08.
 ## 4. Tables owned
 | Table | Key columns | Notes |
 |---|---|---|
-| `platform.outbox` | id, event_type, payload jsonb, created_at, sent_at, attempts | Relay reads unsent rows in order |
+| `platform.outbox` | id, event_type, payload jsonb, created_at, available_at, sent_at, attempts, last_error | Relay reads unsent rows in order. A sent row is deleted 30 days after `sent_at` (`purge_sent_outbox`); an unsent row never is, whatever its attempts. Partial indexes `ix_outbox_unsent` (relay) and `ix_outbox_sent` (purge) |
 | `platform.idempotency_keys` | key, user_id, request_hash, response jsonb, status_code, created_at | 24 h TTL cleanup job |
 | `platform.job_runs` | id, name, scheduled_for, started_at, finished_at, status (ok, failed, skipped), summary jsonb, error, request_id | One row per job run (never cleaned in v1) |
 | `platform.environment` | singleton (pk, always true), name (dev, test, staging, prod), marked_at | One row: which deployment the database belongs to. Written by every migration run on a shared database from `APP_ENV` (unset is `prod`); a `prod` mark is never replaced. The seed, simulator, demo loader and rollback refuse `prod` (ADR-0036) |
@@ -106,6 +106,7 @@ Purposes, limits and retention below were confirmed by the owner on 2026-10-08.
 | `sweep_uploads` | Daily 04:13 IST (GitHub Actions) | Deletes objects never claimed within 24 h, and claimed ones past `delete_after` |
 | `cleanup_idempotency_keys` | Daily 04:03 IST (GitHub Actions) | Deletes keys older than 24 h |
 | `purge_audit_log` | Daily 04:03 IST (GitHub Actions, with `cleanup_idempotency_keys`) | Deletes audit entries older than 3 years (handbook 13 §13.5), cut at the earlier of `scheduled_for` and the database's `now()`, as the trigger is. In batches with `platform.jobs.delete_in_batches`: 5,000 rows a statement, each committed, at most 100,000 a run, reporting `{deleted, more}`; other modules' retention purges use the same helper on their own tables |
+| `purge_sent_outbox` | Daily 04:03 IST (GitHub Actions, with `cleanup_idempotency_keys`) | Deletes outbox events whose `sent_at` is more than 30 days before the earlier of `scheduled_for` and the database's `now()` (handbook 13 §13.5; the payloads carry user, household and order ids). Sent rows only: an unsent or failing event is never touched. In batches with `delete_in_batches`, reporting `{deleted, more}`. Safe against redelivery: a sent event is never relayed again, and consumers keep the dedupe records they need in their own tables (notifications `messages(event_id, user_id)`, ledger keys by order id) |
 | `ops_check` | VM: 06:30, 12:30, 21:15, 23:45 IST (ADR-0033) | Runs every registered probe (below); `ok` with `{probes, problems: []}`, or `failed` with the problems joined in `error` and listed in its summary; its 500 answer carries them as `problems` (no other job's error text is sent back), so the scheduler sends them to the `ops` alert |
 | Backups | — | Neon point-in-time restore; a scheduled `pg_dump` to R2 can be added via the jobs workflow |
 
