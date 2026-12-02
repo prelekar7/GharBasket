@@ -77,6 +77,7 @@
     "deleteConfirm": "Delete account",
     "keep": "Keep my account",
     "deleted": "Your account will be deleted on {date}.",
+    "deleteOnboardingBody": "We delete your phone number and what you have entered so far. Any money you put in your wallet is refunded to your UPI. You have 30 days to change your mind by signing in again.",
     "deletePartnerBody": "Your partner work stops at once. What you have earned is still paid to your bank. You have 30 days to change your mind by signing in again.",
     "deletedRefund": "{amount} is on its way back to your UPI.",
     "deleteStaff": "This account has staff roles. Ask an admin to remove them first.",
@@ -1240,7 +1241,7 @@
         },
         {
           "h": "Your rights",
-          "p": "From Profile › Privacy and data you can download your data or delete your account. Deleted accounts are removed within 30 days; money records stay without your name, as the law needs."
+          "p": "From Profile › Privacy and data you can download your data or delete your account. Partners find Delete my account in their account settings, and you can also find it while you are still setting up. Your account is deleted after 30 days, and until then you can change your mind by signing in again. It waits while an order, a reported problem, a refund or a payout is still open. Money records stay without your name, as the law needs."
         }
       ]
     }
