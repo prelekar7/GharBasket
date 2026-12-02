@@ -103,8 +103,8 @@ function ruleOf(d, drives) {
   return drive ?? { multiplier: d.drive.multiplier, codes: d.items.map((i) => i.code) };
 }
 
-/** @param {{ donations: Donation[], rates: PointRate[], drives: Drive[] }} props */
-export function DonationsView({ donations, rates, drives }) {
+/** @param {{ donations: Donation[], upcoming?: Donation[], rates: PointRate[], drives: Drive[] }} props */
+export function DonationsView({ donations, upcoming = [], rates, drives }) {
   const [id, setId] = useQueryState("id", parseAsString);
   const queue = donations.filter((d) => d.status === "picked_up");
   const selected = donations.find((d) => d.id === id) ?? queue[0] ?? donations[0];
@@ -125,7 +125,7 @@ export function DonationsView({ donations, rates, drives }) {
       <Toasts />
       {donations.length === 0 ? (
         <EmptyState
-          title="No donations yet"
+          title={upcoming.length > 0 ? "Nothing picked up yet" : "No donations yet"}
           body="When a family schedules a pickup and the van brings it back, it appears here to count."
         />
       ) : (
@@ -171,7 +171,76 @@ export function DonationsView({ donations, rates, drives }) {
           )}
         </div>
       )}
+      {upcoming.length > 0 && <UpcomingPickups donations={upcoming} rates={rates} />}
     </>
+  );
+}
+
+/**
+ * Pickups the families have scheduled but the van has not collected yet, soonest first, with what they said
+ * and their photos, so the hub knows what to expect. Nothing to count here: that happens once picked up.
+ * @param {{ donations: Donation[], rates: PointRate[] }} props
+ */
+function UpcomingPickups({ donations, rates }) {
+  const soonest = [...donations].sort(
+    (a, b) => a.pickup_on.localeCompare(b.pickup_on) || a.id.localeCompare(b.id),
+  );
+  return (
+    <div className="mt-4">
+      <Panel
+        title="Upcoming pickups"
+        label="Upcoming pickups"
+        aside={<Badge tone="outline">{`${soonest.length} scheduled`}</Badge>}
+      >
+        <p className="text-sm leading-5 text-fg-secondary">
+          Scheduled by the families; the van collects them on the return leg after their delivery.
+          Photo links last 5 minutes: reload the page if one stops opening.
+        </p>
+        <ul className="flex flex-col">
+          {soonest.map((d) => (
+            <li
+              key={d.id}
+              className="flex flex-wrap items-start justify-between gap-3 border-t border-line py-3"
+            >
+              <div className="flex min-w-0 flex-col">
+                <strong>
+                  {d.society.name} · {place(d)}
+                </strong>
+                <span className="text-sm leading-5 text-fg-secondary">
+                  Pickup {day(d.pickup_on)} · {describe(d.items, rates, "said")}
+                </span>
+              </div>
+              {d.photo_urls.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {d.photo_urls.map((p, i) => (
+                    <a
+                      key={p.url + String(i)}
+                      href={p.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block overflow-hidden rounded-sm border border-line"
+                    >
+                      {/* biome-ignore lint/performance/noImgElement: short-lived signed links, not optimisable images */}
+                      <img
+                        src={p.url}
+                        alt={`What ${place(d)} is giving, ${i + 1} of ${d.photo_urls.length}`}
+                        width={96}
+                        height={72}
+                        className="block h-[72px] w-24 object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-sm leading-5 text-fg-secondary">
+                  {d.photos > 0 ? `${d.photos} photos (storage unavailable)` : "No photos"}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </div>
   );
 }
 

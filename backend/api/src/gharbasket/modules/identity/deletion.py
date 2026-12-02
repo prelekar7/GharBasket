@@ -1,10 +1,11 @@
 """Account deletion (spec §3.5, handbook 13 §13.6): the DPDP right to erasure.
 
 `DELETE /v1/me` marks the account `deleting`, signs out every device, deletes pending data
-exports and publishes `identity.deletion_requested`. Signing in again within 30 days, confirmed on
-the app's "Keep my account?" screen, cancels it. After that, `purge_deleted_users` (jobs.py) has
-each module erase its own data; `erase_platform` and `erase_identity` below are the last two
-steps (spec §3.5 order 10 and 11).
+exports and publishes `identity.deletion_requested`. A partner who still holds work others depend
+on (a route, bags, tiffins, a bag being packed) is asked to finish or hand it back first. Signing
+in again within 30 days, confirmed on the app's "Keep my account?" screen, cancels it. After
+that, `purge_deleted_users` (jobs.py) has each module erase its own data; `erase_platform` and
+`erase_identity` below are the last two steps (spec §3.5 order 10 and 11).
 """
 
 import uuid
@@ -16,6 +17,8 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gharbasket.modules.billing import api as billing_api
+from gharbasket.modules.hub_ops import api as hub_ops_api
 from gharbasket.modules.identity import events, service
 from gharbasket.modules.identity.models import (
     Address,
@@ -29,15 +32,36 @@ from gharbasket.modules.identity.models import (
     User,
     UserRole,
 )
+from gharbasket.modules.logistics import api as logistics_api
+from gharbasket.modules.partners import api as partners_api
 from gharbasket.platform import audit, files, idempotency
 from gharbasket.platform.errors import ProblemError
 from gharbasket.platform.outbox import publish
+from gharbasket.platform.settings import Settings
 
 IST = ZoneInfo("Asia/Kolkata")
 GRACE = timedelta(days=30)
+# How far before `requested_at` the deletion's refund may be stamped: the refund's created_at is
+# its transaction's start, a moment before the request's own clock reading.
+REFUND_SLACK = timedelta(minutes=1)
 FRESH_OTP = timedelta(minutes=5)
 # Staff roles another admin removes first (spec §3.5); partner and captain roles end by events.
 STAFF_ROLES = ("admin", "hub_manager", "franchise_owner", "ngo_coordinator", "catalog_editor")
+
+
+async def open_duties(
+    session: AsyncSession, user_id: uuid.UUID, today: date
+) -> list[dict[str, Any]]:
+    """What a partner still holds that customers or the hub depend on (spec §3.5), each read
+    through its module's facade: `rider_route` and `captain_bags` (M7), `kitchen_tiffins` (M8),
+    `packing` (M6). Money owed to her is not a duty: she is paid after she leaves, and the purge
+    waits for it (`partner_payable_open`)."""
+    found = {
+        **await logistics_api.open_duties_for_user(session, user_id, today),
+        **await partners_api.open_duties_for_user(session, user_id, today),
+        **await hub_ops_api.open_duties_for_user(session, user_id),
+    }
+    return [{"kind": kind, "count": count} for kind, count in sorted(found.items())]
 
 
 async def pending(session: AsyncSession, user_id: uuid.UUID) -> Deletion | None:
@@ -77,10 +101,17 @@ async def household_id_of(session: AsyncSession, user_id: uuid.UUID) -> uuid.UUI
 
 
 async def request(
-    session: AsyncSession, user: User, login: LoginSession, *, now: datetime | None = None
-) -> tuple[Deletion, list[uuid.UUID]]:
-    """Schedule the deletion in the caller's transaction (spec §3.5 steps 1 to 5); returns it and
-    the ids of the sessions it ended, for the Valkey deny-list after the commit."""
+    session: AsyncSession,
+    user: User,
+    login: LoginSession,
+    *,
+    now: datetime | None = None,
+    settings: Settings | None = None,
+) -> tuple[Deletion, list[uuid.UUID], billing_api.RefundOut | None]:
+    """Schedule the deletion in the caller's transaction (spec §3.5 steps 1 to 5); returns it,
+    the ids of the sessions it ended (for the Valkey deny-list after the commit) and the wallet
+    refund. Every refusal comes before any money moves: the wallet is closed only once the
+    deletion goes ahead."""
     at = now or datetime.now(UTC)
     staff = sorted(
         {
@@ -100,6 +131,16 @@ async def request(
             "identity.staff_account",
             "This account has staff roles. Ask an admin to remove them first.",
             extra={"roles": staff},
+        )
+    # Before the OTP check, so she is not asked for a code she cannot use yet.
+    duties = await open_duties(session, user.id, at.astimezone(IST).date())
+    if duties:
+        raise ProblemError(
+            409,
+            "identity.deletion_blocked_open_duties",
+            "You still have work that others depend on. Finish it or ask your hub manager to "
+            "hand it to someone else, then delete your account.",
+            extra={"duties": duties},
         )
     if at - login.auth_time > FRESH_OTP:
         raise ProblemError(
@@ -134,6 +175,15 @@ async def request(
             await files.set_delete_after(session, export.object_key, at)  # sweep_uploads
         await session.delete(export)
 
+    # M5 (spec §3.5 step 4): the refundable balance goes back to its top-ups, the rest to
+    # unclaimed_balances, so the purge does not wait on a balance nobody can spend any more. An
+    # empty (or never opened) wallet is left alone: closing would open a ledger account for it.
+    refund = None
+    if await billing_api.balance(session, user.id) > 0:
+        refund = await billing_api.close_wallet(
+            session, user.id, "account_deleted", settings=settings
+        )
+
     household_id = await household_id_of(session, user.id)
     await publish(
         session,
@@ -154,7 +204,14 @@ async def request(
     await session.flush()
     deletion = await session.get(Deletion, user.id, populate_existing=True)
     assert deletion is not None
-    return deletion, ended
+    return deletion, ended, refund
+
+
+async def refund_of(session: AsyncSession, deletion: Deletion) -> billing_api.RefundOut | None:
+    """The refund the request made, for a repeated `DELETE /v1/me` (none is made again)."""
+    return await billing_api.closing_refund(
+        session, deletion.user_id, deletion.requested_at - REFUND_SLACK
+    )
 
 
 async def cancel(session: AsyncSession, user: User, deletion: Deletion) -> None:

@@ -32486,7 +32486,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description identity.staff_account (with roles): an admin removes staff roles first */
+            /** @description identity.staff_account (with roles): an admin removes staff roles first; or identity.deletion_blocked_open_duties (with duties: [{kind, count}], kind one of rider_route, captain_bags, kitchen_tiffins, packing): a partner finishes or hands back that work first */
             409: {
                 headers: {
                     [name: string]: unknown;

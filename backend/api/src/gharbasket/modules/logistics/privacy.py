@@ -6,17 +6,19 @@ the handovers they made. Erasure: the rider's pings go; the household's door pho
 upload is made due at once, `sweep_uploads` deletes the object) and the OTP records are cleared;
 user ids are nulled on handovers, deliveries, field events, routes and vehicles (the order
 history keeps the actor kind). Route stops stay: they hold no flat and point at the society.
+Duties: what a rider or captain still has to finish before she may ask for deletion (M1 §3.5).
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from geoalchemy2 import Geometry
-from sqlalchemy import cast, delete, func, select, update
+from sqlalchemy import and_, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gharbasket.modules.community import api as community_api
 from gharbasket.modules.identity import api as identity_api
 from gharbasket.modules.logistics.models import (
     Delivery,
@@ -31,6 +33,9 @@ from gharbasket.modules.orders import api as orders_api
 from gharbasket.platform import files
 
 IST = ZoneInfo("Asia/Kolkata")
+# An attempt whose bag is no longer at the society: the door got it, or it was refunded or
+# booked again (attempt 2 is then the one in her hands).
+SETTLED = ("delivered", "refunded", "redelivery")
 KEPT = timedelta(days=90)  # routes and pings in the export (handbook 13 §13.5)
 MAX_PINGS = 100_000  # newest first; a 90-day trail of a full-time rider is about 90,000
 
@@ -189,3 +194,42 @@ async def anonymise(
         "vehicles": vehicles.rowcount,  # pyright: ignore[reportAttributeAccessIssue]
         "pickups": reported.rowcount + labelled,  # pyright: ignore[reportAttributeAccessIssue]
     }
+
+
+async def open_duties(session: AsyncSession, user_id: uuid.UUID, today: date) -> dict[str, int]:
+    """What she still holds as a rider or captain (M1 §3.5), which a deletion request must not
+    drop on the hub: `rider_route` counts her routes that are on the road, or published for today
+    or a later day (the hub gives them to another rider first); `captain_bags` counts the bags in
+    her hands at her society (taken at the handover, held for a resident, or kept overnight for a
+    redelivery or the hub's triage). Kinds with nothing are left out."""
+    routes = await session.scalar(
+        select(func.count())
+        .select_from(Route)
+        .where(
+            Route.rider_user_id == user_id,
+            or_(
+                Route.status == "in_progress",
+                and_(Route.status == "published", Route.delivery_date >= today),
+            ),
+        )
+    )
+    duties = {"rider_route": routes or 0}
+    society_id = await community_api.captain_society_for_user(session, user_id)
+    if society_id is not None:
+        duties["captain_bags"] = (
+            await session.scalar(
+                select(func.count())
+                .select_from(Delivery)
+                .where(
+                    Delivery.society_id == society_id,
+                    or_(
+                        and_(
+                            Delivery.status.in_(("with_captain", "held")),
+                            Delivery.by_actor == "captain",
+                        ),
+                        and_(Delivery.kept_by_captain.is_(True), Delivery.status.not_in(SETTLED)),
+                    ),
+                )
+            )
+        ) or 0
+    return {kind: n for kind, n in duties.items() if n}

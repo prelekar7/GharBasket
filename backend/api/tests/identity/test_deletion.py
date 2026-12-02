@@ -11,6 +11,7 @@ from redis.asyncio import Redis
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gharbasket.modules.billing import api as billing_api
 from gharbasket.modules.billing.models import Payment, PaymentWebhook, Posting
 from gharbasket.modules.billing.wallet import credit_topup, debit_for_order
 from gharbasket.modules.community.models import SocietyRequest
@@ -480,9 +481,12 @@ async def test_the_purge_waits_for_orders_issues_and_the_wallet(
     await db_session.commit()
     purge_on = date.fromisoformat((await api.delete("/v1/me", headers=headers)).json()["purge_on"])
 
+    # The request closed the wallet: no top-up could take the ₹50 back, so it is unclaimed.
+    assert await billing_api.balance(db_session, user_id) == 0
+
     waiting = await purge(db_session, purge_on)
     assert waiting["purged"] == 0
-    assert waiting["blocked"] == {str(user_id): ["open_orders", "open_issues", "wallet_not_closed"]}
+    assert waiting["blocked"] == {str(user_id): ["open_orders", "open_issues"]}
     assert waiting["overdue"] == []
     row = await db_session.get(Deletion, user_id, populate_existing=True)
     assert row is not None and row.blocked_reasons == waiting["blocked"][str(user_id)]
@@ -493,7 +497,6 @@ async def test_the_purge_waits_for_orders_issues_and_the_wallet(
 
     order.status, issue.status, issue.open_reason = "delivered", "rejected", None
     issue.resolved_by, issue.resolved_at = "hub", datetime.now(UTC)
-    await debit_for_order(db_session, user_id, order.id, 5_000, order.delivery_date)
     await db_session.commit()
     assert (await purge(db_session, purge_on + timedelta(days=17)))["purged"] == 1
 
@@ -793,7 +796,19 @@ async def test_accounts_that_wait_do_not_starve_newer_ones(db_session: AsyncSess
     await db_session.flush()
     asked = datetime.now(UTC) - timedelta(days=40)
     for n, user in enumerate(blocked):
-        await credit_topup(db_session, user.id, 100, payment_ref=f"b{n}", topup_id=uuid.uuid4())
+        # Money a refund can take back: the purge closes the wallet, then waits for the refund.
+        paid = Payment(
+            user_id=user.id,
+            provider="razorpay",
+            amount_paise=100,
+            status="paid",
+            provider_order_id=f"order_b{n}",
+            provider_payment_id=f"pay_b{n}",
+            expires_at=datetime.now(UTC),
+        )
+        db_session.add(paid)
+        await db_session.flush()
+        await credit_topup(db_session, user.id, 100, payment_ref=f"pay_b{n}", topup_id=paid.id)
         db_session.add(
             Deletion(
                 user_id=user.id,

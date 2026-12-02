@@ -13,9 +13,10 @@ import { mockFetch } from "@/mocks/index.js";
 // month's lock set to something else and switched off.
 
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (/** @type {object} */ options) => ({ options }),
+  createFileRoute: () => (/** @type {object} */ options) => ({ options, useSearch: () => ({}) }),
   redirect: (/** @type {object} */ to) => to,
   useNavigate: () => () => {},
+  useLocation: () => ({ pathname: "/profile" }),
   useRouter: () => ({ history: { back: () => {} } }),
   Link: (/** @type {{ to: string, children: import("react").ReactNode }} */ { to, children }) => (
     <a href={to}>{children}</a>

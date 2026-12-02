@@ -27,6 +27,7 @@ count only entries after the `test_mode_closed` entry.
 import copy
 import uuid
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -102,6 +103,7 @@ __all__ = [
     "balance",
     "balances",
     "close_wallet",
+    "closing_refund",
     "credit_points",
     "cutover_at",
     "debit_for_order",
@@ -158,6 +160,15 @@ async def close_wallet(
     `send_refunds` job); what no payment can take goes to `unclaimed_balances`. None when the
     wallet is empty or nothing could be refunded."""
     refund = await refunds.close_wallet(session, user_id, reason, settings or get_settings())
+    return None if refund is None else await refunds.to_out(session, refund)
+
+
+async def closing_refund(
+    session: AsyncSession, user_id: uuid.UUID, since: datetime
+) -> RefundOut | None:
+    """The refund `close_wallet` made for a deletion asked for at `since` or later (M1 §3.5: a
+    repeated `DELETE /v1/me` answers the same refund without making another). Read-only."""
+    refund = await refunds.closing_refund(session, user_id, since)
     return None if refund is None else await refunds.to_out(session, refund)
 
 

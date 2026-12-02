@@ -77,6 +77,24 @@
     "deleteConfirm": "Delete account",
     "keep": "Keep my account",
     "deleted": "Your account will be deleted on {date}.",
+    "deletePartnerBody": "Your partner work stops at once. What you have earned is still paid to your bank. You have 30 days to change your mind by signing in again.",
+    "deletedRefund": "{amount} is on its way back to your UPI.",
+    "deleteStaff": "This account has staff roles. Ask an admin to remove them first.",
+    "deleteReauth": {
+      "title": "Confirm it’s you",
+      "body": "For your safety, sign in again with the code we send to your phone. Then tap “Delete my account” again within 5 minutes.",
+      "confirm": "Sign in again"
+    },
+    "deleteBlocked": {
+      "title": "Finish your work first",
+      "lead": "People are still waiting on you. Finish these, or ask your hub manager to give them to someone else. Then delete your account.",
+      "rider_route": "Your route for today or a coming day ({n})",
+      "captain_bags": "Bags still with you at your society ({n})",
+      "kitchen_tiffins": "Tiffins you accepted and have not handed over ({n})",
+      "packing": "A bag you started packing ({n})",
+      "other": "Other work still open ({n})",
+      "ok": "OK"
+    },
     "edit": {
       "lead": "Change anything; next week’s plan follows it.",
       "family": "Who eats at home",
@@ -1418,7 +1436,19 @@
       "notificationTitle": "Delivering for GharBasket",
       "notificationBody": "Sharing your location while the route is in progress",
       "denied": "Location is off, so the hub can’t see your van. Allow it in Settings.",
-      "openSettings": "Open settings"
+      "openSettings": "Open settings",
+      "declined": "Location sharing is off for this route, so the hub and the households can’t see your van.",
+      "share": "Share location",
+      "disclosure": {
+        "title": "Share your location while you deliver",
+        "lead": "GharBasket collects location data to show your hub and the households on your route where the delivery van is, and to keep a record of your deliveries, even when the app is closed or not in use.",
+        "when": "Only while a route is in progress: it starts when you tap Start route and stops when you tap Finish route. A notification shows while it is on.",
+        "who": "Your hub sees the van for the whole route. A society captain and a household see it only until their own stop is handed over. Your trail is kept for 90 days for delivery disputes and is never shown to customers.",
+        "more": "How we use and protect your data:",
+        "privacy": "Privacy notice",
+        "notNow": "Not now",
+        "continue": "Continue"
+      }
     },
     "title": "Your route",
     "when": "{day} · {slot} slot · van {plate}",

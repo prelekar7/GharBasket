@@ -208,8 +208,8 @@ async def _blockers(
         reasons.append("open_orders")
     if household_id is not None and await orders_api.has_open_issues(session, household_id):
         reasons.append("open_issues")
-    if await billing_api.balance(session, user_id) != 0:
-        reasons.append("wallet_not_closed")
+    if not await billing_api.wallet_closed(session, user_id):
+        reasons.append("wallet_not_closed")  # a balance, or the refund still on its way
     partners = [p.id for p in await partners_api.partners_for_user(session, user_id)]
     if await billing_api.partner_payable_open(session, partners):
         reasons.append("partner_payable_open")  # her last payout needs her bank document
@@ -219,6 +219,10 @@ async def _blockers(
 async def purge(session: AsyncSession, gone: Deletion, now: datetime) -> list[str]:
     """Erase one account, or record why it must wait; the caller owns the savepoint."""
     household_id = await deletion.household_id_of(session, gone.user_id)
+    if await billing_api.balance(session, gone.user_id) > 0:
+        # Money that came in during the grace period (an order issue's credit, say): closed
+        # like the request's, so it cannot keep the account from ever being purged.
+        await billing_api.close_wallet(session, gone.user_id, "account_deleted")
     gone.blocked_reasons = await _blockers(session, gone.user_id, household_id)
     if gone.blocked_reasons:
         return gone.blocked_reasons

@@ -323,7 +323,13 @@ async def close_wallet(
         refund = await _create(session, account, user_id, amount, found, reason, None)
     rest = balance - (refund.amount_paise if refund else 0)
     if rest:
-        await post_unclaimed(session, account, rest, f"unclaimed:{user_id}", None)
+        # The first close of an account keeps the plain key; a later one (deleted again after
+        # "Keep my account", or money that came in during the grace period) gets its own, since
+        # the same key with another amount is a 409.
+        key = f"unclaimed:{user_id}"
+        if await service.find_entry(session, key) is not None:
+            key = f"{key}:{uuid.uuid4().hex}"
+        await post_unclaimed(session, account, rest, key, None)
     await audit.record(
         session,
         actor_user_id=None,
@@ -333,6 +339,22 @@ async def close_wallet(
         after={"refund_id": str(refund.id) if refund else None, "unclaimed_paise": rest},
     )
     return refund
+
+
+async def closing_refund(
+    session: AsyncSession, user_id: uuid.UUID, since: datetime
+) -> Refund | None:
+    """The newest `account_deleted` refund of the user created at or after `since`, if any."""
+    return await session.scalar(
+        select(Refund)
+        .where(
+            Refund.user_id == user_id,
+            Refund.reason == "account_deleted",
+            Refund.created_at >= since,
+        )
+        .order_by(Refund.created_at.desc(), Refund.id.desc())
+        .limit(1)
+    )
 
 
 async def wallet_closed(session: AsyncSession, user_id: uuid.UUID) -> bool:
