@@ -31,9 +31,9 @@ from sqlalchemy.engine import make_url
 
 from gharbasket.main import create_app
 from gharbasket.modules.identity.firebase import CERTS_URL, FirebaseTokenVerifier
-from gharbasket.modules.notifications.fcm import FcmClient
 from gharbasket.platform import outbox
 from gharbasket.platform.db import create_engine, is_local_database
+from gharbasket.platform.google_auth import AccessTokens
 from gharbasket.platform.settings import Settings
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -322,7 +322,7 @@ class App:
     refresh_tokens: dict[str, str] = field(default_factory=dict[str, str])  # phone -> token
 
     async def start(self) -> None:
-        FcmClient._tokens.clear()  # pyright: ignore[reportPrivateUsage]
+        AccessTokens.clear()
         self.app: FastAPI = create_app(self.config.settings(fcm_account()))
         self._stack = AsyncExitStack()
         await self._stack.enter_async_context(self.app.router.lifespan_context(self.app))
